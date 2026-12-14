@@ -122,6 +122,8 @@ void main(){
 
   vec3 col = F*refl + (1.0-F)*under + spec;
 
+  if(uLeaves>0.0 && dist<7.0) col=floatLeaves(col,P.xz,slope,dist,SUN,skyIrr);
+
   // distant haze over the water
   float haze = 1.0 - exp(-dist*0.004);
   float muh = max(dot(normalize(vec3(wd.x,0.0,wd.z)), uSun), 0.0);

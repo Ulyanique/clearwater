@@ -58,15 +58,20 @@ export function bindPanel(
   const form = panel.querySelector("form")!;
   const weather = bindWeather(form, signal);
   const sky = bindSky(form, signal);
+  const draw = form.querySelector<HTMLInputElement>("#drawRipples")!;
+  const leaves = form.querySelector<HTMLInputElement>("#leaves")!;
   const settings = {} as Values;
   const snapshot = () => ({
     ...settings,
+    draw: draw.checked,
+    leaves: leaves.valueAsNumber,
     sky: sky.settings(),
     weather: weather.read(),
   });
   const input = (key: keyof Values) =>
     form.elements.namedItem(key) as HTMLInputElement;
   function read() {
+    paint(leaves);
     for (const key of fields) {
       const slider = input(key);
       settings[key] = slider.valueAsNumber;
@@ -74,6 +79,8 @@ export function bindPanel(
     }
     return {
       ...sceneState(settings),
+      draw: draw.checked,
+      leaves: leaves.valueAsNumber / 100,
       weather: weather.read(),
       clouds: sky.settings().clouds / 100,
       tint: settings.tint / 100,
@@ -99,7 +106,11 @@ export function bindPanel(
     values: Partial<Values>,
     atmosphere?: SkySettings,
     conditions?: Weather,
+    drawing = false,
+    density = 0,
   ) {
+    draw.checked = drawing;
+    leaves.valueAsNumber = density;
     weather.apply(conditions);
     sky.apply(atmosphere);
     for (const key of fields)
@@ -118,7 +129,21 @@ export function bindPanel(
       )
         throw Error("Invalid scene");
     }
-    apply(data, validateSky(data.sky), validateWeather(data.weather));
+    const { draw = false, leaves = 0 } = data;
+    if (
+      typeof draw !== "boolean" ||
+      !Number.isInteger(leaves) ||
+      leaves < 0 ||
+      leaves > 100
+    )
+      throw Error("Invalid water effects");
+    apply(
+      data,
+      validateSky(data.sky),
+      validateWeather(data.weather),
+      draw,
+      leaves,
+    );
   }
   if (!fixed) {
     try {

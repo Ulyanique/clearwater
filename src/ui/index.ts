@@ -32,6 +32,12 @@ export function mountUI(
     { signal: controller.signal },
   );
   const controls = bindPanel(controller.signal, hideHint, fixed);
+  const amount = Number(query.get("leaves") ?? NaN);
+  if (Number.isInteger(amount) && amount >= 0 && amount <= 100) {
+    const field = controls.panel.querySelector<HTMLInputElement>("#leaves")!;
+    field.valueAsNumber = amount;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  }
   const preset = query.get("weather");
   if (preset) {
     controls.weather.preset(preset);

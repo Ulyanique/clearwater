@@ -34,6 +34,7 @@ export function createWaterPass(
       tint,
       caustic,
       clouds,
+      leaves,
     }: ReturnType<typeof mountUI>["state"],
     sky: ReturnType<ReturnType<typeof mountUI>["daylight"]>,
     weather: WeatherFrame,
@@ -56,6 +57,7 @@ export function createWaterPass(
     gl.uniform1f(u.uMoon, sky?.moon ? 1 : 0);
     gl.uniform1f(u.uPower, sky?.power ?? 1);
     gl.uniform1f(u.uClouds, clouds);
+    gl.uniform1f(u.uLeaves, leaves);
     gl.uniform2f(u.uWind, weather.vx, weather.vz);
     gl.uniform2f(u.uDrift, weather.x, weather.z);
     gl.uniform1f(u.uRain, weather.rain);

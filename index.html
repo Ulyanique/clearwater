@@ -523,6 +523,13 @@ body.clean > :not(canvas) {
           max="180"
           value="100"
       /></label>
+      <label class="switch"
+        >Draw ripples on drag<input type="checkbox" id="drawRipples"
+      /></label>
+      <label for="leaves"
+        >Floating leaves<output></output
+        ><input type="range" id="leaves" min="0" max="100" value="0"
+      /></label>
     </section>
     <section id="light" hidden>
       <label for="elevation"
@@ -963,7 +970,7 @@ var Clearwater = (() => {
   }
 
   // src/input.ts
-  function bindInput(canvas, cam, tap, finish) {
+  function bindInput(canvas, cam, tap, finish, drawing = () => false) {
     const controller = new AbortController();
     const { signal } = controller;
     let drag = null;
@@ -975,7 +982,14 @@ var Clearwater = (() => {
       (e) => {
         if (drag) return;
         canvas.setPointerCapture(e.pointerId);
-        drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: e };
+        drag = {
+          drawing: drawing() || e.shiftKey,
+          id: e.pointerId,
+          x: e.clientX,
+          y: e.clientY,
+          start: e
+        };
+        if (drag.drawing) tap(drag.x, drag.y, "start");
       },
       { signal }
     );
@@ -983,12 +997,14 @@ var Clearwater = (() => {
       "pointermove",
       (e) => {
         if (drag?.id !== e.pointerId) return;
-        moveCamera(
-          cam,
-          e.clientX - drag.x,
-          e.clientY - drag.y,
-          Math.min(canvas.clientWidth, canvas.clientHeight)
-        );
+        if (drag.drawing) tap(e.clientX, e.clientY, "move");
+        else
+          moveCamera(
+            cam,
+            e.clientX - drag.x,
+            e.clientY - drag.y,
+            Math.min(canvas.clientWidth, canvas.clientHeight)
+          );
         drag.x = e.clientX;
         drag.y = e.clientY;
       },
@@ -999,7 +1015,7 @@ var Clearwater = (() => {
       (e) => {
         if (drag?.id !== e.pointerId) return;
         const { start: start2 } = drag;
-        if (isTap(
+        if (!drag.drawing && isTap(
           e.clientX - start2.clientX,
           e.clientY - start2.clientY,
           e.timeStamp - start2.timeStamp
@@ -1351,6 +1367,9 @@ ${excerpt}`);
   // src/shaders/water/surface.glsl?raw
   var surface_default = "uniform sampler2D uSurf, uCaus, uPeb, uRip;\nuniform vec3 uCam, uR, uU, uF, uSun;\nuniform float uTanF, uAspect, uL, uDepth, uTime, uRipSize;\nuniform vec2 uCausShift, uRipCenter;\n\nconst float IOR = 1.3335;\nconst vec3 SIG_A = vec3(0.40, 0.074, 0.088);\nconst vec3 SIG_S = vec3(0.028, 0.052, 0.068);\nuniform float uDensity;\nconst vec3 DAYLIGHT = vec3(1.0, 0.90, 0.74) * 6.0;\nconst float PI = 3.14159265359;\n\nfloat hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }\nfloat vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.-2.*f);\n  return mix(mix(hash12(i),hash12(i+vec2(1,0)),u.x), mix(hash12(i+vec2(0,1)),hash12(i+vec2(1,1)),u.x), u.y); }\n";
 
+  // src/shaders/water/leaves.glsl?raw
+  var leaves_default = "uniform float uLeaves;\n// Advect a sparse grid in world space. Keep each blade inside its cell.\nvec3 floatLeaves(vec3 water,vec2 world,vec2 slope,float dist,vec3 sun,vec3 ambient){\n  vec2 grid=(world-0.065*uDrift-vec2(0.012,0.006)*uTime)*1.65;\n  vec2 id=floor(grid);\n  float seed=hash12(id+3.73);\n  if(seed>=uLeaves) return water;\n  vec2 p=fract(grid)-0.25-0.5*vec2(hash12(id+1.3),hash12(id+4.1));\n  float a=hash12(id+7.1)*6.28+0.35*sin(uTime*0.85+seed*31.0)+slope.x;\n  p=mat2(cos(a),sin(a),-sin(a),cos(a))*p/(0.09+0.065*hash12(id+8.2));\n  p.y+=0.08*(p.x*p.x-1.0);\n  float edge=abs(p.y)-0.42*(1.0-p.x*p.x)*(1.0+0.15*clamp(p.x,-1.,1.));\n  float aa=0.012+0.015*dist;\n  float mask=1.0-smoothstep(-aa,aa,edge);\n  float vein=1.0-smoothstep(0.01,0.04+aa,abs(p.y));\n  vec3 pigment=mix(vec3(0.18,0.28,0.035),vec3(0.76,0.29,0.035),hash12(id+5.4));\n  vec3 blade=pigment*(0.85+0.15*sign(p.y)+0.42*vein)*(ambient+sun*max(0.0,dot(normalize(vec3(-slope.x,1.,-slope.y)),uSun)))/PI;\n  return mix(water,blade,mask*(1.0-smoothstep(4.,7.,dist)));\n}\n";
+
   // src/shaders/water/weather.glsl?raw
   var weather_default = "uniform vec2 uWind, uDrift;\nuniform float uNight, uRain, uFog, uFlash;\n\n// Project falling streaks along the camera's horizontal axis. The two\n// layers move at different speeds; actual impacts live in the wave solver.\nfloat rainLayer(vec2 uv, float scale, float rate, float lean){\n  vec2 p = vec2(uv.x + lean*uv.y,uv.y)*vec2(58.0,7.0)*scale;\n  p.y += uTime*rate;\n  vec2 cell=floor(p), local=fract(p);\n  float seed=hash12(cell+scale*13.0);\n  float x=abs(local.x-(0.2+0.6*hash12(cell+2.0)));\n  float y=abs(local.y-0.5);\n  float width=0.045+0.035*seed;\n  return step(1.0-0.36*uRain,seed)*(1.0-smoothstep(0.0,width,x))*(1.0-smoothstep(0.0,0.29,y));\n}\nvec3 weatherColor(vec3 col, vec3 ray, float dist, float skyMask){\n  vec3 air=mix(vec3(0.48,0.57,0.63),vec3(0.026,0.049,0.093),uNight);\n  float range=mix(min(dist,180.0),180.0,skyMask);\n  float mist=1.0-exp(-range*(0.19*uFog*uFog+0.009*uRain));\n  col=mix(col,air,mist*(1.0-0.52*smoothstep(0.0,0.65,ray.y)));\n  if(uRain>0.0){\n    vec2 uv=(vUv-0.5)*vec2(uAspect,1.0);\n    float lean=dot(uWind,uR.xz)*0.48;\n    float rain=rainLayer(uv,1.0,8.0,lean)+rainLayer(uv,1.85,12.0,lean)*0.72;\n    col+=air*rain*(0.24+0.52*uRain);\n  }\n  return col+uFlash*vec3(0.27,0.32,0.45)*(0.25+mist+skyMask*0.55);\n}\n";
 
@@ -1367,7 +1386,7 @@ ${excerpt}`);
   var fresnel_default = "float fresnel(float ci, float n){\n  ci = clamp(ci, 0.0, 1.0);\n  float st2 = (1.0-ci*ci)/(n*n); if (st2 >= 1.0) return 1.0;\n  float ct = sqrt(1.0-st2);\n  float rs = (ci - n*ct)/(ci + n*ct), rp = (n*ci - ct)/(n*ci + ct);\n  return 0.5*(rs*rs + rp*rp);\n}\n";
 
   // src/shaders/water/water.frag?raw
-  var water_default = "uniform float uTint, uCaustic;\nvoid main(){\n  vec3 SUN = DAYLIGHT * mix(vec3(1.12, 0.62, 0.36), vec3(1.), smoothstep(0.14,0.47,uSun.y));\n  SUN = mix(SUN,vec3(0.035,0.065,0.135),uMoon)*uPower;\n  if(uClouds>0.0) SUN*=1.0-0.86*cloudLayer(uSun);\n  SUN *= 1.0-0.80*uRain;\n  vec2 ndc = vUv*2.0-1.0;\n  vec3 rd = normalize(uF + ndc.x*uAspect*uTanF*uR + ndc.y*uTanF*uU);\n  vec3 wd = rd; wd.y = min(wd.y, -0.0015); wd = normalize(wd);\n\n  // ---- surface intersection (height field, fixed-point) ----\n  float t = -uCam.y / wd.y;\n  vec2 xz; vec4 A; vec4 B; vec4 R;\n  const mat2 M = mat2(0.8, -0.6, 0.6, 0.8);\n  const float SC = 0.41, WB = 0.10;\n  float hsum = 0.0;\n  for (int i=0;i<3;i++){\n    xz = uCam.xz + wd.xz*t;\n    A = texture(uSurf, xz/uL);\n    B = texture(uSurf, (M*xz)/(uL*SC) + 0.37);\n    vec2 ruv = (xz - uRipCenter)/uRipSize + 0.5;\n    R = texture(uRip, ruv);\n    hsum = A.x + WB*SC*B.x + R.x;\n    t = (hsum - uCam.y) / wd.y;\n  }\n  vec3 P = uCam + wd*t;\n  A = texBS(uSurf, P.xz/uL);\n  B = texBS(uSurf, (M*P.xz)/(uL*SC) + 0.37);\n  vec2 slope = A.yz + WB*(transpose(M)*B.yz) + R.yz;\n  const mat2 M2 = mat2(0.28, 0.96, -0.96, 0.28);\n  vec4 Cm = texture(uSurf, (M2*P.xz)/(uL*0.13) + 0.71);\n  slope += 0.13*exp(-t*0.18)*(transpose(M2)*Cm.yz);\n  float var = max(A.w - dot(A.yz,A.yz), 0.0) + WB*WB*max(B.w - dot(B.yz,B.yz), 0.0);\n  vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));\n  float dist = t;\n\n  vec3 v = -wd;\n  float nv = dot(n, v);\n  if (nv < 0.02) { n = normalize(n + v*(0.02-nv)); nv = dot(n,v); }\n  float F = fresnel(nv, IOR);\n\n  // ---- reflection ----\n  vec3 rr = reflect(wd, n); rr.y = abs(rr.y);\n  vec3 refl = sky(rr) * 1.25;\n\n  // sun glints: GGX with slope-variance widening (LEAN-style)\n  float a2 = 0.00012 + 1.2*var;\n  vec3 h = normalize(v + uSun);\n  float nh = max(dot(n,h),0.0), nl = max(dot(n,uSun),0.0);\n  float c2 = max(nh*nh, 1e-4); float tan2 = (1.0-c2)/c2;\n  float D = exp(-tan2/a2)/(PI*a2*c2*c2);             // Beckmann: no long GGX tail, crisp glints\n  float Vis = 0.5/(nl*sqrt(nv*nv*(1.0-a2)+a2) + nv*sqrt(nl*nl*(1.0-a2)+a2) + 1e-5);\n  float Fh = fresnel(max(dot(h,v),0.0), IOR);\n  vec3 spec = SUN * min(D*Vis*Fh*nl, 12000.0);\n\n  // ---- refraction / underwater ----\n  vec3 tr = refract(wd, n, 1.0/IOR);\n  float fy = -floorDepth(P.xz);\n  float s = (fy - P.y)/tr.y; vec3 FP = P + tr*s;\n  for (int i=0;i<2;i++){ fy = -floorDepth(FP.xz); s = (fy - P.y)/tr.y; FP = P + tr*s; }\n  s = max(s, 0.0);\n\n  // bottom made of zones: fine pebbles, coarse cobbles, and sand that fills the gaps first\n  float hgt, hgt2;\n  vec3 pf = pebbles(FP.xz, 1.0, hgt);\n  vec3 pc = pebbles(FP.xz.yx*vec2(-1.0,1.0) + 5.3, 1.7, hgt2);\n  float coarse = smoothstep(0.45, 0.62, fbm2(FP.xz*0.21 + 40.0));\n  vec3 alb = mix(pf, pc, coarse); hgt = mix(hgt, hgt2, coarse);\n  float zone = fbm2(FP.xz*0.16 + 3.0) + 0.10*(vnoise(FP.xz*2.5)-0.5);\n  float sandM = smoothstep(hgt + 0.02, hgt + 0.16, (zone - 0.46)*1.6);\n  float marks = 0.5 + 0.5*sin(dot(FP.xz, vec2(0.93, 0.37))*16.0 + 3.0*vnoise(FP.xz*0.8));\n  vec3 sand = vec3(0.60, 0.55, 0.44) * (0.82 + 0.22*vnoise(FP.xz*40.0) + 0.10*marks);\n  sand = sand*sand*1.4; // to linear-ish, matching the texture\n  alb = mix(alb, sand, sandM); hgt = mix(hgt, 0.42 + 0.05*marks, sandM);\n  alb = mix(vec3(dot(alb,vec3(0.3,0.55,0.15))), alb, 0.8) * vec3(1.10, 1.0, 0.86);\n  // large-scale variation: sun-bleached patches, darker weedy hollows, a hint of olive film\n  float big = vnoise(FP.xz*0.45) * 0.65 + vnoise(FP.xz*1.3+3.1) * 0.35;\n  float weed = smoothstep(0.55, 0.85, vnoise(FP.xz*0.32 + 11.0));\n  alb *= mix(0.62, 1.22, big);\n  alb = mix(alb, alb*vec3(0.55, 0.62, 0.40), weed*0.7); alb = mix(vec3(0.30,0.29,0.27), pow(alb, vec3(1.2)), 0.72) * 0.6;\n\n  vec3 sunT = refract(-uSun, vec3(0,1,0), 1.0/IOR);\n  float Ts = 1.0 - fresnel(uSun.y, IOR);\n  float depthHere = max(P.y - FP.y, 0.0);\n  // relief: nudge caustic lookup by pseudo height along the sun path; darken gaps a little\n  vec2 cuv = (FP.xz - uCausShift + sunT.xz/(-sunT.y)*(hgt-0.35)*0.05)/uL;\n  vec3 caus = texture(uCaus, cuv, 1.0).rgb;\n  // touch ripples focus light too: first-order lensing from the local curvature where the sun ray entered\n  vec2 S = FP.xz - sunT.xz*depthHere/(-sunT.y);\n  float lap = texture(uRip, (S - uRipCenter)/uRipSize + 0.5).a;\n  caus *= clamp(1.0/(1.0 + 0.12*depthHere*lap), 0.45, 3.0);\n  float ao = mix(0.55, 1.0, smoothstep(0.08, 0.42, hgt));\n  if (uCaustic != 1.0) caus = max(vec3(0.), mix(vec3(1.), caus, uCaustic));\n  vec3 SIG_T = (SIG_A + SIG_S) * uDensity * mix(vec3(1.),vec3(2.0,0.82,0.54),uTint);\n  vec3 Esun = SUN * Ts * exp(-SIG_T*depthHere/(-sunT.y)) * caus * (-sunT.y) * mix(0.75, 1.0, ao);\n  vec3 skyIrr = vec3(0.62, 0.70, 0.78) * PI * 0.22;\n  skyIrr *= mix(vec3(1.0),vec3(0.016,0.037,0.082),uNight);\n  skyIrr *= 1.0-0.38*uRain;\n  skyIrr += uFlash*vec3(0.5,0.6,0.85);\n  vec3 Esky = skyIrr * exp(-(SIG_A + 0.4*SIG_S)*depthHere*1.25) * ao;\n  vec3 Lfloor = alb/PI * (Esun + Esky);\n\n  vec3 Tv = exp(-SIG_T*s);\n  float cosS = dot(sunT, -tr);\n  float g = 0.8; float ph = (1.0-g*g)/(4.0*PI*pow(1.0+g*g-2.0*g*cosS, 1.5));\n  vec3 Lmid = SUN*Ts*exp(-SIG_T*depthHere*0.5/(-sunT.y))*(ph+0.02) + skyIrr*exp(-SIG_A*depthHere*0.6)/(4.0*PI);\n  vec3 Lin = SIG_S/SIG_T * Lmid * (1.0 - Tv) * 3.2;\n  vec3 under = Lfloor*Tv + Lin;\n  // suspended specks at three depths: tiny sunlit particles that give the water column volume\n  for (int k=0;k<3;k++){\n    float dz = 0.22 + 0.38*float(k);\n    float tt = dz / max(-tr.y, 0.05);\n    vec2 q = (P.xz + tr.xz*tt)*48.0 + vec2(uTime*(0.05+0.03*float(k)), uTime*0.02) + float(k)*17.0;\n    vec2 id = floor(q), f = fract(q) - 0.5;\n    float r = hash12(id + float(k)*13.1);\n    vec2 of = vec2(hash12(id+3.1), hash12(id+7.7)) - 0.5;\n    float fw = fwidth(q.x) + fwidth(q.y);\n    float dot_ = smoothstep(0.10 + fw, 0.0, length(f - of*0.6)) * step(0.988, r) * step(tt, s);\n    float fade = exp(-SIG_T.g*tt*2.0) * smoothstep(1.2, 0.3, fw);\n    under += dot_ * fade * SUN * Ts * 0.022 * mix(vec3(0.9,1.0,0.95), vec3(0.4,0.35,0.3), step(0.992, r));\n  }\n\n  vec3 col = F*refl + (1.0-F)*under + spec;\n\n  // distant haze over the water\n  float haze = 1.0 - exp(-dist*0.004);\n  float muh = max(dot(normalize(vec3(wd.x,0.0,wd.z)), uSun), 0.0);\n  vec3 hazeC = vec3(0.60, 0.71, 0.82) + vec3(1.0,0.86,0.66)*(0.22*pow(muh,6.0)+0.3*pow(muh,64.0));\n  hazeC=mix(hazeC,vec3(0.027,0.053,0.115),uNight);\n  col = mix(col, hazeC*0.95, haze*0.8);\n\n  // sky above horizon\n  vec3 skyc = sky(rd);\n  float mu = dot(rd, uSun);\n  skyc += (1.0-uMoon)*SUN*18.0*smoothstep(0.99996, 0.999985, mu);\n  float hz = smoothstep(-0.0005, 0.0015, rd.y);\n  col = mix(col, skyc, hz);\n\n  if(uRain+uFog+uFlash>0.0) col=weatherColor(col,rd,dist,hz);\n  o = vec4(max(col, 0.0), 1.0);\n}\n";
+  var water_default = "uniform float uTint, uCaustic;\nvoid main(){\n  vec3 SUN = DAYLIGHT * mix(vec3(1.12, 0.62, 0.36), vec3(1.), smoothstep(0.14,0.47,uSun.y));\n  SUN = mix(SUN,vec3(0.035,0.065,0.135),uMoon)*uPower;\n  if(uClouds>0.0) SUN*=1.0-0.86*cloudLayer(uSun);\n  SUN *= 1.0-0.80*uRain;\n  vec2 ndc = vUv*2.0-1.0;\n  vec3 rd = normalize(uF + ndc.x*uAspect*uTanF*uR + ndc.y*uTanF*uU);\n  vec3 wd = rd; wd.y = min(wd.y, -0.0015); wd = normalize(wd);\n\n  // ---- surface intersection (height field, fixed-point) ----\n  float t = -uCam.y / wd.y;\n  vec2 xz; vec4 A; vec4 B; vec4 R;\n  const mat2 M = mat2(0.8, -0.6, 0.6, 0.8);\n  const float SC = 0.41, WB = 0.10;\n  float hsum = 0.0;\n  for (int i=0;i<3;i++){\n    xz = uCam.xz + wd.xz*t;\n    A = texture(uSurf, xz/uL);\n    B = texture(uSurf, (M*xz)/(uL*SC) + 0.37);\n    vec2 ruv = (xz - uRipCenter)/uRipSize + 0.5;\n    R = texture(uRip, ruv);\n    hsum = A.x + WB*SC*B.x + R.x;\n    t = (hsum - uCam.y) / wd.y;\n  }\n  vec3 P = uCam + wd*t;\n  A = texBS(uSurf, P.xz/uL);\n  B = texBS(uSurf, (M*P.xz)/(uL*SC) + 0.37);\n  vec2 slope = A.yz + WB*(transpose(M)*B.yz) + R.yz;\n  const mat2 M2 = mat2(0.28, 0.96, -0.96, 0.28);\n  vec4 Cm = texture(uSurf, (M2*P.xz)/(uL*0.13) + 0.71);\n  slope += 0.13*exp(-t*0.18)*(transpose(M2)*Cm.yz);\n  float var = max(A.w - dot(A.yz,A.yz), 0.0) + WB*WB*max(B.w - dot(B.yz,B.yz), 0.0);\n  vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));\n  float dist = t;\n\n  vec3 v = -wd;\n  float nv = dot(n, v);\n  if (nv < 0.02) { n = normalize(n + v*(0.02-nv)); nv = dot(n,v); }\n  float F = fresnel(nv, IOR);\n\n  // ---- reflection ----\n  vec3 rr = reflect(wd, n); rr.y = abs(rr.y);\n  vec3 refl = sky(rr) * 1.25;\n\n  // sun glints: GGX with slope-variance widening (LEAN-style)\n  float a2 = 0.00012 + 1.2*var;\n  vec3 h = normalize(v + uSun);\n  float nh = max(dot(n,h),0.0), nl = max(dot(n,uSun),0.0);\n  float c2 = max(nh*nh, 1e-4); float tan2 = (1.0-c2)/c2;\n  float D = exp(-tan2/a2)/(PI*a2*c2*c2);             // Beckmann: no long GGX tail, crisp glints\n  float Vis = 0.5/(nl*sqrt(nv*nv*(1.0-a2)+a2) + nv*sqrt(nl*nl*(1.0-a2)+a2) + 1e-5);\n  float Fh = fresnel(max(dot(h,v),0.0), IOR);\n  vec3 spec = SUN * min(D*Vis*Fh*nl, 12000.0);\n\n  // ---- refraction / underwater ----\n  vec3 tr = refract(wd, n, 1.0/IOR);\n  float fy = -floorDepth(P.xz);\n  float s = (fy - P.y)/tr.y; vec3 FP = P + tr*s;\n  for (int i=0;i<2;i++){ fy = -floorDepth(FP.xz); s = (fy - P.y)/tr.y; FP = P + tr*s; }\n  s = max(s, 0.0);\n\n  // bottom made of zones: fine pebbles, coarse cobbles, and sand that fills the gaps first\n  float hgt, hgt2;\n  vec3 pf = pebbles(FP.xz, 1.0, hgt);\n  vec3 pc = pebbles(FP.xz.yx*vec2(-1.0,1.0) + 5.3, 1.7, hgt2);\n  float coarse = smoothstep(0.45, 0.62, fbm2(FP.xz*0.21 + 40.0));\n  vec3 alb = mix(pf, pc, coarse); hgt = mix(hgt, hgt2, coarse);\n  float zone = fbm2(FP.xz*0.16 + 3.0) + 0.10*(vnoise(FP.xz*2.5)-0.5);\n  float sandM = smoothstep(hgt + 0.02, hgt + 0.16, (zone - 0.46)*1.6);\n  float marks = 0.5 + 0.5*sin(dot(FP.xz, vec2(0.93, 0.37))*16.0 + 3.0*vnoise(FP.xz*0.8));\n  vec3 sand = vec3(0.60, 0.55, 0.44) * (0.82 + 0.22*vnoise(FP.xz*40.0) + 0.10*marks);\n  sand = sand*sand*1.4; // to linear-ish, matching the texture\n  alb = mix(alb, sand, sandM); hgt = mix(hgt, 0.42 + 0.05*marks, sandM);\n  alb = mix(vec3(dot(alb,vec3(0.3,0.55,0.15))), alb, 0.8) * vec3(1.10, 1.0, 0.86);\n  // large-scale variation: sun-bleached patches, darker weedy hollows, a hint of olive film\n  float big = vnoise(FP.xz*0.45) * 0.65 + vnoise(FP.xz*1.3+3.1) * 0.35;\n  float weed = smoothstep(0.55, 0.85, vnoise(FP.xz*0.32 + 11.0));\n  alb *= mix(0.62, 1.22, big);\n  alb = mix(alb, alb*vec3(0.55, 0.62, 0.40), weed*0.7); alb = mix(vec3(0.30,0.29,0.27), pow(alb, vec3(1.2)), 0.72) * 0.6;\n\n  vec3 sunT = refract(-uSun, vec3(0,1,0), 1.0/IOR);\n  float Ts = 1.0 - fresnel(uSun.y, IOR);\n  float depthHere = max(P.y - FP.y, 0.0);\n  // relief: nudge caustic lookup by pseudo height along the sun path; darken gaps a little\n  vec2 cuv = (FP.xz - uCausShift + sunT.xz/(-sunT.y)*(hgt-0.35)*0.05)/uL;\n  vec3 caus = texture(uCaus, cuv, 1.0).rgb;\n  // touch ripples focus light too: first-order lensing from the local curvature where the sun ray entered\n  vec2 S = FP.xz - sunT.xz*depthHere/(-sunT.y);\n  float lap = texture(uRip, (S - uRipCenter)/uRipSize + 0.5).a;\n  caus *= clamp(1.0/(1.0 + 0.12*depthHere*lap), 0.45, 3.0);\n  float ao = mix(0.55, 1.0, smoothstep(0.08, 0.42, hgt));\n  if (uCaustic != 1.0) caus = max(vec3(0.), mix(vec3(1.), caus, uCaustic));\n  vec3 SIG_T = (SIG_A + SIG_S) * uDensity * mix(vec3(1.),vec3(2.0,0.82,0.54),uTint);\n  vec3 Esun = SUN * Ts * exp(-SIG_T*depthHere/(-sunT.y)) * caus * (-sunT.y) * mix(0.75, 1.0, ao);\n  vec3 skyIrr = vec3(0.62, 0.70, 0.78) * PI * 0.22;\n  skyIrr *= mix(vec3(1.0),vec3(0.016,0.037,0.082),uNight);\n  skyIrr *= 1.0-0.38*uRain;\n  skyIrr += uFlash*vec3(0.5,0.6,0.85);\n  vec3 Esky = skyIrr * exp(-(SIG_A + 0.4*SIG_S)*depthHere*1.25) * ao;\n  vec3 Lfloor = alb/PI * (Esun + Esky);\n\n  vec3 Tv = exp(-SIG_T*s);\n  float cosS = dot(sunT, -tr);\n  float g = 0.8; float ph = (1.0-g*g)/(4.0*PI*pow(1.0+g*g-2.0*g*cosS, 1.5));\n  vec3 Lmid = SUN*Ts*exp(-SIG_T*depthHere*0.5/(-sunT.y))*(ph+0.02) + skyIrr*exp(-SIG_A*depthHere*0.6)/(4.0*PI);\n  vec3 Lin = SIG_S/SIG_T * Lmid * (1.0 - Tv) * 3.2;\n  vec3 under = Lfloor*Tv + Lin;\n  // suspended specks at three depths: tiny sunlit particles that give the water column volume\n  for (int k=0;k<3;k++){\n    float dz = 0.22 + 0.38*float(k);\n    float tt = dz / max(-tr.y, 0.05);\n    vec2 q = (P.xz + tr.xz*tt)*48.0 + vec2(uTime*(0.05+0.03*float(k)), uTime*0.02) + float(k)*17.0;\n    vec2 id = floor(q), f = fract(q) - 0.5;\n    float r = hash12(id + float(k)*13.1);\n    vec2 of = vec2(hash12(id+3.1), hash12(id+7.7)) - 0.5;\n    float fw = fwidth(q.x) + fwidth(q.y);\n    float dot_ = smoothstep(0.10 + fw, 0.0, length(f - of*0.6)) * step(0.988, r) * step(tt, s);\n    float fade = exp(-SIG_T.g*tt*2.0) * smoothstep(1.2, 0.3, fw);\n    under += dot_ * fade * SUN * Ts * 0.022 * mix(vec3(0.9,1.0,0.95), vec3(0.4,0.35,0.3), step(0.992, r));\n  }\n\n  vec3 col = F*refl + (1.0-F)*under + spec;\n\n  if(uLeaves>0.0 && dist<7.0) col=floatLeaves(col,P.xz,slope,dist,SUN,skyIrr);\n\n  // distant haze over the water\n  float haze = 1.0 - exp(-dist*0.004);\n  float muh = max(dot(normalize(vec3(wd.x,0.0,wd.z)), uSun), 0.0);\n  vec3 hazeC = vec3(0.60, 0.71, 0.82) + vec3(1.0,0.86,0.66)*(0.22*pow(muh,6.0)+0.3*pow(muh,64.0));\n  hazeC=mix(hazeC,vec3(0.027,0.053,0.115),uNight);\n  col = mix(col, hazeC*0.95, haze*0.8);\n\n  // sky above horizon\n  vec3 skyc = sky(rd);\n  float mu = dot(rd, uSun);\n  skyc += (1.0-uMoon)*SUN*18.0*smoothstep(0.99996, 0.999985, mu);\n  float hz = smoothstep(-0.0005, 0.0015, rd.y);\n  col = mix(col, skyc, hz);\n\n  if(uRain+uFog+uFlash>0.0) col=weatherColor(col,rd,dist,hz);\n  o = vec4(max(col, 0.0), 1.0);\n}\n";
 
   // src/shaders/post/bright.frag?raw
   var bright_default = "uniform sampler2D uSrc; uniform float uThr;\nvoid main(){\n  vec2 px = 1.0/vec2(textureSize(uSrc,0));\n  vec3 c = vec3(0);\n  for (int y=-1;y<=2;y++) for (int x=-1;x<=2;x++) c += texture(uSrc, vUv + (vec2(x,y)-0.5)*px*1.0).rgb;\n  c /= 16.0;\n  float l = max(max(c.r,c.g),c.b);\n  float k = max(l - uThr, 0.0) / max(l, 1e-4);\n  o = vec4(min(c*k, vec3(160.0)), 1);\n}\n";
@@ -1409,7 +1428,7 @@ ${excerpt}`);
   var resolve_default = "uniform float uHeight;\nuniform sampler2D uSrc;\nvoid main(){\n  vec4 s = texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0)*uHeight;\n  vec2 sl = vec2(s.y, s.z);\n  o = vec4(s.x, sl, dot(sl,sl));\n}\n";
 
   // src/shaders/ripples/ripple.frag?raw
-  var ripple_default = "uniform vec2 uRainStep; // intensity, simulation step\n// Each cell generates at most one impulse. A raised rim balances the\n// depressed center to limit water-level drift during sustained showers.\nfloat rainImpact(vec2 coord){\n  vec2 grid=coord*12.0;\n  uvec2 id=uvec2(grid);\n  uint bits=(id.x+id.y*12u+uint(uRainStep.y)*144u)*747796405u+2891336453u;\n  bits=((bits>>((bits>>28u)+4u))^bits)*277803737u;\n  bits=(bits>>22u)^bits;\n  if(float(bits&65535u)>=uRainStep.x*3200.0)return 0.0;\n  vec2 center=0.18+0.64*vec2((bits>>16u)&255u,bits>>24u)/255.0;\n  vec2 delta=(fract(grid)-center)*10.0;\n  float r2=dot(delta,delta);\n  return (r2-1.0)*exp(-r2)*0.008;\n}\nuniform sampler2D uSrc; uniform vec2 uShift; uniform vec4 uDrop; // xy uv, z radius(uv), w strength\nvoid main(){\n  vec2 px = 1.0/vec2(textureSize(uSrc,0));\n  vec2 uv = vUv + uShift;\n  vec4 c = texture(uSrc, uv);\n  float avg = 0.25*(texture(uSrc, uv+vec2(px.x,0)).r + texture(uSrc, uv-vec2(px.x,0)).r + texture(uSrc, uv+vec2(0,px.y)).r + texture(uSrc, uv-vec2(0,px.y)).r);\n  float v = c.g + (avg - c.r)*0.9;\n  v *= 0.9955;\n  float h = c.r + v;\n  h *= 0.9985;\n  if (uDrop.w != 0.0){ float d = length((vUv - uDrop.xy)); float r = uDrop.z; if (d < r){ float f = 0.5+0.5*cos(3.14159*d/r); h -= uDrop.w*f; } }\n  if(uRainStep.x>0.0) h+=rainImpact(vUv);\n  // fade out near borders so the local field blends into open water\n  vec2 e = min(vUv, 1.0-vUv); float edge = smoothstep(0.0, 0.06, min(e.x,e.y));\n  h *= mix(0.9, 1.0, edge); v *= mix(0.9, 1.0, edge);\n  if (uv.x<0.||uv.y<0.||uv.x>1.||uv.y>1.) { h=0.; v=0.; }\n  o = vec4(h, v, 0, 1);\n}\n";
+  var ripple_default = "uniform vec2 uRainStep; // intensity, simulation step\n// Each cell generates at most one impulse. A raised rim balances the\n// depressed center to limit water-level drift during sustained showers.\nfloat rainImpact(vec2 coord){\n  vec2 grid=coord*12.0;\n  uvec2 id=uvec2(grid);\n  uint bits=(id.x+id.y*12u+uint(uRainStep.y)*144u)*747796405u+2891336453u;\n  bits=((bits>>((bits>>28u)+4u))^bits)*277803737u;\n  bits=(bits>>22u)^bits;\n  if(float(bits&65535u)>=uRainStep.x*3200.0)return 0.0;\n  vec2 center=0.18+0.64*vec2((bits>>16u)&255u,bits>>24u)/255.0;\n  vec2 delta=(fract(grid)-center)*10.0;\n  float r2=dot(delta,delta);\n  return (r2-1.0)*exp(-r2)*0.008;\n}\nuniform vec2 uFrom;\nuniform sampler2D uSrc; uniform vec2 uShift; uniform vec4 uDrop; // xy uv, z radius(uv), w strength\nvoid main(){\n  vec2 px = 1.0/vec2(textureSize(uSrc,0));\n  vec2 uv = vUv + uShift;\n  vec4 c = texture(uSrc, uv);\n  float avg = 0.25*(texture(uSrc, uv+vec2(px.x,0)).r + texture(uSrc, uv-vec2(px.x,0)).r + texture(uSrc, uv+vec2(0,px.y)).r + texture(uSrc, uv-vec2(0,px.y)).r);\n  float v = c.g + (avg - c.r)*0.9;\n  v *= 0.9955;\n  float h = c.r + v;\n  h *= 0.9985;\n  if (uDrop.w != 0.0){\n    vec2 span=uFrom-uDrop.xy, offset=vUv-uDrop.xy;\n    float along=clamp(dot(offset,span)/max(dot(span,span),1e-10),0.,1.);\n    float d=length(offset-span*along);\n    float r = uDrop.z; if (d < r){ float f = 0.5+0.5*cos(3.14159*d/r); h -= uDrop.w*f; } }\n  if(uRainStep.x>0.0) h+=rainImpact(vUv);\n  // fade out near borders so the local field blends into open water\n  vec2 e = min(vUv, 1.0-vUv); float edge = smoothstep(0.0, 0.06, min(e.x,e.y));\n  h *= mix(0.9, 1.0, edge); v *= mix(0.9, 1.0, edge);\n  if (uv.x<0.||uv.y<0.||uv.x>1.||uv.y>1.) { h=0.; v=0.; }\n  o = vec4(h, v, 0, 1);\n}\n";
 
   // src/shaders/ripples/rippleNormals.frag?raw
   var rippleNormals_default = "uniform sampler2D uSrc; uniform float uTexel;  // metres per texel\nvoid main(){\n  vec2 px = 1.0/vec2(textureSize(uSrc,0));\n  float hx = texture(uSrc, vUv+vec2(px.x,0)).r - texture(uSrc, vUv-vec2(px.x,0)).r;\n  float hz = texture(uSrc, vUv+vec2(0,px.y)).r - texture(uSrc, vUv-vec2(0,px.y)).r;\n  float h = texture(uSrc,vUv).r;\n  float lap = (texture(uSrc, vUv+vec2(px.x,0)).r + texture(uSrc, vUv-vec2(px.x,0)).r + texture(uSrc, vUv+vec2(0,px.y)).r + texture(uSrc, vUv-vec2(0,px.y)).r - 4.0*h)/(uTexel*uTexel);\n  o = vec4(h, hx/(2.0*uTexel), hz/(2.0*uTexel), lap);\n}\n";
@@ -1489,7 +1508,7 @@ const int HALF_GRID = GRID_SIZE / 2;
 `;
   var shaders = {
     water: pass(
-      surface_default + weather_default + atmosphere_default + sampling_default + seabed_default + fresnel_default + water_default,
+      surface_default + weather_default + leaves_default + atmosphere_default + sampling_default + seabed_default + fresnel_default + water_default,
       "water"
     ),
     bright: pass(bright_default, "bright"),
@@ -1626,7 +1645,7 @@ const int HALF_GRID = GRID_SIZE / 2;
     const { gl, target, bindT } = device;
     const { rt, prog, dispose } = resourceScope(device);
     try {
-      let step2 = function(view, drop, rain = 0) {
+      let step2 = function(view, drop, rain = 0, from = null) {
         const shift = shiftWindow(center, view);
         if (drop || rain > 0) idleFrames = 0;
         device.profiler?.finish();
@@ -1641,6 +1660,7 @@ const int HALF_GRID = GRID_SIZE / 2;
         gl.uniform2f(pRipple.u.uShift, shift[0], shift[1]);
         const [u, v, radius, strength] = drop ?? [0, 0, 0, 0];
         gl.uniform2f(pRipple.u.uRainStep, rain, rainStep++ % 65536);
+        gl.uniform2f(pRipple.u.uFrom, from?.[0] ?? u, from?.[1] ?? v);
         gl.uniform4f(pRipple.u.uDrop, u, v, radius, strength);
         fullscreen();
         ripIdx = 1 - ripIdx;
@@ -2512,14 +2532,19 @@ const int HALF_GRID = GRID_SIZE / 2;
     const form = panel.querySelector("form");
     const weather = bindWeather(form, signal);
     const sky = bindSky(form, signal);
+    const draw = form.querySelector("#drawRipples");
+    const leaves = form.querySelector("#leaves");
     const settings = {};
     const snapshot = () => ({
       ...settings,
+      draw: draw.checked,
+      leaves: leaves.valueAsNumber,
       sky: sky.settings(),
       weather: weather.read()
     });
     const input = (key) => form.elements.namedItem(key);
     function read() {
+      paint(leaves);
       for (const key of fields) {
         const slider = input(key);
         settings[key] = slider.valueAsNumber;
@@ -2527,6 +2552,8 @@ const int HALF_GRID = GRID_SIZE / 2;
       }
       return {
         ...sceneState(settings),
+        draw: draw.checked,
+        leaves: leaves.valueAsNumber / 100,
         weather: weather.read(),
         clouds: sky.settings().clouds / 100,
         tint: settings.tint / 100,
@@ -2547,7 +2574,9 @@ const int HALF_GRID = GRID_SIZE / 2;
         }
       }
     }
-    function apply(values, atmosphere, conditions) {
+    function apply(values, atmosphere, conditions, drawing = false, density = 0) {
+      draw.checked = drawing;
+      leaves.valueAsNumber = density;
       weather.apply(conditions);
       sky.apply(atmosphere);
       for (const key of fields)
@@ -2561,7 +2590,16 @@ const int HALF_GRID = GRID_SIZE / 2;
         if (!Number.isInteger(value) || value < Number(slider.min) || value > Number(slider.max))
           throw Error("Invalid scene");
       }
-      apply(data, validateSky(data.sky), validateWeather(data.weather));
+      const { draw: draw2 = false, leaves: leaves2 = 0 } = data;
+      if (typeof draw2 !== "boolean" || !Number.isInteger(leaves2) || leaves2 < 0 || leaves2 > 100)
+        throw Error("Invalid water effects");
+      apply(
+        data,
+        validateSky(data.sky),
+        validateWeather(data.weather),
+        draw2,
+        leaves2
+      );
     }
     if (!fixed) {
       try {
@@ -2656,6 +2694,12 @@ const int HALF_GRID = GRID_SIZE / 2;
       { signal: controller.signal }
     );
     const controls = bindPanel(controller.signal, hideHint, fixed);
+    const amount = Number(query.get("leaves") ?? NaN);
+    if (Number.isInteger(amount) && amount >= 0 && amount <= 100) {
+      const field = controls.panel.querySelector("#leaves");
+      field.valueAsNumber = amount;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }
     const preset = query.get("weather");
     if (preset) {
       controls.weather.preset(preset);
@@ -2795,7 +2839,8 @@ ${details}` : "");
       density,
       tint,
       caustic,
-      clouds
+      clouds,
+      leaves
     }, sky, weather) {
       const SUNV = sky?.SUNV ?? manual;
       const { w: W, h: H } = hdrRT;
@@ -2814,6 +2859,7 @@ ${details}` : "");
       gl.uniform1f(u.uMoon, sky?.moon ? 1 : 0);
       gl.uniform1f(u.uPower, sky?.power ?? 1);
       gl.uniform1f(u.uClouds, clouds);
+      gl.uniform1f(u.uLeaves, leaves);
       gl.uniform2f(u.uWind, weather.vx, weather.vz);
       gl.uniform2f(u.uDrift, weather.x, weather.z);
       gl.uniform1f(u.uRain, weather.rain);
@@ -2958,17 +3004,23 @@ ${details}` : "");
               Math.min(1.8, ui.state.waves * (1 + weather.gust * 0.5)),
               weather
             );
-            const drop = tap ? projectDrop(
-              tap[0] / innerWidth * 2 - 1,
-              1 - tap[1] / innerHeight * 2,
+            const project = (point) => projectDrop(
+              point[0] / innerWidth * 2 - 1,
+              1 - point[1] / innerHeight * 2,
               basis,
               VFOV,
               hdr.w / hdr.h,
               ripples.center,
               ripples.size
-            ) : null;
+            );
+            const drop = tap ? project(tap) : null;
+            const from = anchor && tap ? project(anchor) : null;
+            if (anchor && tap) {
+              anchor = tap;
+              if (drop) drop[3] *= 0.24;
+            }
             if (drop) drop[3] *= ui.state.strength;
-            ripples.step(basis, drop, weather.rain);
+            ripples.step(basis, drop, weather.rain, from);
             tap = void 0;
             water(
               hdr,
@@ -3055,15 +3107,19 @@ ${details}` : "");
           pipeline.resize
         );
         window.addEventListener("resize", resize2, { signal: signal2 });
+        let anchor;
         let tap = query.get("tap")?.split(",").map(Number);
         const input = own(
           bindInput(
             canvas,
             cam,
-            (x, y) => {
+            (x, y, stroke) => {
+              if (stroke !== "move")
+                anchor = stroke === "start" ? [x, y] : void 0;
               tap = [x, y];
             },
-            ui.hideHint
+            ui.hideHint,
+            () => ui.state.draw
           )
         );
         const adaptive = new AdaptiveQuality();

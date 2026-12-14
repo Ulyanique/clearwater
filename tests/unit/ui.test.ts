@@ -229,6 +229,8 @@ it("restores the running sky clock and accepts pre-sky saves", () => {
   const old = JSON.parse(localStorage.getItem("clearwater.scene.v1")!);
   delete old.sky;
   delete old.weather;
+  delete old.draw;
+  delete old.leaves;
   old.density = 120;
   localStorage.setItem("clearwater.scene.v1", JSON.stringify(old));
   ui.dispose();
@@ -262,3 +264,25 @@ it.each(["storm", "unknown"])(
     expect(ui.state.clouds).toBe(0.24);
   },
 );
+it("saves and resets water effects", () => {
+  ui.dispose();
+  ui = mountUI(false, false, new URLSearchParams("leaves=65"));
+  get("drawRipples").click();
+  ui.dispose();
+  document.body.innerHTML = markup;
+  ui = mountUI(false, false);
+  expect(ui.state).toMatchObject({ draw: true, leaves: 0.65 });
+  document.querySelector("form")!.reset();
+  expect(ui.state).toMatchObject({ draw: false, leaves: 0 });
+});
+it("rejects out-of-range foliage before applying saved settings", () => {
+  get("drawRipples").click();
+  const key = "clearwater.scene.v1";
+  const saved = JSON.parse(localStorage.getItem(key)!);
+  saved.leaves = 101;
+  localStorage.setItem(key, JSON.stringify(saved));
+  ui.dispose();
+  document.body.innerHTML = markup;
+  ui = mountUI(false, false);
+  expect(ui.state.draw).toBe(false);
+});

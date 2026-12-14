@@ -167,15 +167,19 @@ export function start(
         );
       }
       window.addEventListener("resize", resize, { signal });
+      let anchor: number[] | undefined;
       let tap = query.get("tap")?.split(",").map(Number);
       const input = own(
         bindInput(
           canvas,
           cam,
-          (x, y) => {
+          (x, y, stroke) => {
+            if (stroke !== "move")
+              anchor = stroke === "start" ? [x, y] : undefined;
             tap = [x, y];
           },
           ui.hideHint,
+          () => ui.state.draw,
         ),
       );
       const adaptive = new AdaptiveQuality();
@@ -228,19 +232,24 @@ export function start(
             Math.min(1.8, ui.state.waves * (1 + weather.gust * 0.5)),
             weather,
           );
-          const drop = tap
-            ? projectDrop(
-                (tap[0] / innerWidth) * 2 - 1,
-                1 - (tap[1] / innerHeight) * 2,
-                basis,
-                VFOV,
-                hdr.w / hdr.h,
-                ripples.center,
-                ripples.size,
-              )
-            : null;
+          const project = (point: number[]) =>
+            projectDrop(
+              (point[0] / innerWidth) * 2 - 1,
+              1 - (point[1] / innerHeight) * 2,
+              basis,
+              VFOV,
+              hdr.w / hdr.h,
+              ripples.center,
+              ripples.size,
+            );
+          const drop = tap ? project(tap) : null;
+          const from = anchor && tap ? project(anchor) : null;
+          if (anchor && tap) {
+            anchor = tap;
+            if (drop) drop[3] *= 0.24;
+          }
           if (drop) drop[3] *= ui.state.strength;
-          ripples.step(basis, drop, weather.rain);
+          ripples.step(basis, drop, weather.rain, from);
           tap = undefined;
           water(
             hdr,

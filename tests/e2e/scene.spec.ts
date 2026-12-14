@@ -244,3 +244,15 @@ test("reference: storm across the water", async ({ page }) => {
     timeout: 30000,
   });
 });
+test("reference: floating leaves", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 420 });
+  await page.goto(url + "?t=5&frames=1&noglare&leaves=90");
+  await page.waitForFunction(
+    'window.__frames===1 || !document.querySelector("#err").hidden',
+  );
+  await expect(page.locator("#err")).toBeEmpty();
+  await expect(page.locator("canvas")).toHaveScreenshot("leaves.png", {
+    maxDiffPixelRatio: 0.005,
+    timeout: 30000,
+  });
+});

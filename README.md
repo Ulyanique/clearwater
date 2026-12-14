@@ -101,3 +101,9 @@ Visual checks also cover glare enabled (`?t=5&frames=1&pitch=-0.32`) and the no-
 Open **Scene → Weather** and choose Clear, Cloudy, Rain, Storm or Mist. Presets set cloud cover without changing the Sky clock. Adjust wind strength and bearing, rain and fog independently. Lightning is opt-in: a soft pulse every 12 seconds, off in every preset. Try `?weather=storm&pitch=-0.23` or `?weather=mist&hour=6.5`. An explicit `clouds` value overrides the preset.
 
 Gusts drive wave amplitude, ocean displacement, cloud drift and rain slant. Screen-space streaks and GPU ripple impacts share intensity, not individual particle positions. Impacts are seeded per simulation step and keep the local ripple solver awake even without taps. Older scene files load with calm weather.
+
+### Drawing and floating leaves
+
+Hold **Shift** while dragging, or enable **Scene → Water → Draw ripples on drag** for touch or mouse. The gesture mode locks on pointer down. The solver joins consecutive projected positions with a softened line impulse; holding still adds no further impulses. Turn drawing off to rotate the camera again.
+
+**Floating leaves** controls procedural leaf density (0–100%, off by default). Try `?leaves=35&weather=cloudy`. The blades drift with wind and a slow current, and respond to the surface slope. They are shaded in the existing water pass, not simulated rigid bodies. Both Water controls are saved with the scene.

@@ -192,3 +192,32 @@ it("renders the moon after selecting the night viewpoint", () => {
   expect(direction[0]).toBeCloseTo(0);
   app.dispose();
 });
+it("connects shift-drag samples across frames without repeating stationary impulses", () => {
+  const { context, gl } = mock();
+  canvas.getContext = context;
+  canvas.setPointerCapture = vi.fn();
+  const app = start(canvas, "bed", new URLSearchParams("t=1&frames=4&noglare"));
+  image.dispatchEvent(new Event("load"));
+  canvas.dispatchEvent(
+    new MouseEvent("pointerdown", {
+      shiftKey: true,
+      clientX: 480,
+      clientY: 384,
+    }),
+  );
+  tick(1);
+  canvas.dispatchEvent(
+    new MouseEvent("pointermove", { clientX: 540, clientY: 384 }),
+  );
+  tick(2);
+  tick(3);
+  expect(gl.uniform4f.mock.calls.map((call) => call[4])).toEqual([
+    0.07 * 0.24,
+    0.07 * 0.24,
+    0,
+  ]);
+  canvas.dispatchEvent(new MouseEvent("pointermove", { clientY: -10000 }));
+  tick(4);
+  expect(gl.uniform4f.mock.calls.at(-1)?.[4]).toBe(0);
+  app.dispose();
+});

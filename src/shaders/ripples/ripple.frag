@@ -13,6 +13,7 @@ float rainImpact(vec2 coord){
   float r2=dot(delta,delta);
   return (r2-1.0)*exp(-r2)*0.008;
 }
+uniform vec2 uFrom;
 uniform sampler2D uSrc; uniform vec2 uShift; uniform vec4 uDrop; // xy uv, z radius(uv), w strength
 void main(){
   vec2 px = 1.0/vec2(textureSize(uSrc,0));
@@ -23,7 +24,11 @@ void main(){
   v *= 0.9955;
   float h = c.r + v;
   h *= 0.9985;
-  if (uDrop.w != 0.0){ float d = length((vUv - uDrop.xy)); float r = uDrop.z; if (d < r){ float f = 0.5+0.5*cos(3.14159*d/r); h -= uDrop.w*f; } }
+  if (uDrop.w != 0.0){
+    vec2 span=uFrom-uDrop.xy, offset=vUv-uDrop.xy;
+    float along=clamp(dot(offset,span)/max(dot(span,span),1e-10),0.,1.);
+    float d=length(offset-span*along);
+    float r = uDrop.z; if (d < r){ float f = 0.5+0.5*cos(3.14159*d/r); h -= uDrop.w*f; } }
   if(uRainStep.x>0.0) h+=rainImpact(vUv);
   // fade out near borders so the local field blends into open water
   vec2 e = min(vUv, 1.0-vUv); float edge = smoothstep(0.0, 0.06, min(e.x,e.y));

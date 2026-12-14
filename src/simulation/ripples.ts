@@ -28,7 +28,12 @@ export function createRipples(
     const sleepAfter = 900;
     let idleFrames = sleepAfter; // Cleared textures remain flat until the first tap.
     let rainStep = 0;
-    function step(view: View, drop: number[] | null, rain = 0) {
+    function step(
+      view: View,
+      drop: number[] | null,
+      rain = 0,
+      from: number[] | null = null,
+    ) {
       const shift = shiftWindow(center, view);
       if (drop || rain > 0) idleFrames = 0;
       device.profiler?.finish();
@@ -43,6 +48,7 @@ export function createRipples(
       gl.uniform2f(pRipple.u.uShift, shift[0], shift[1]);
       const [u, v, radius, strength] = drop ?? [0, 0, 0, 0];
       gl.uniform2f(pRipple.u.uRainStep, rain, rainStep++ % 65536);
+      gl.uniform2f(pRipple.u.uFrom, from?.[0] ?? u, from?.[1] ?? v);
       gl.uniform4f(pRipple.u.uDrop, u, v, radius, strength);
       fullscreen();
       ripIdx = 1 - ripIdx;

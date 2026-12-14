@@ -2,13 +2,19 @@ import { isTap, moveCamera, type cameraBasis } from "./camera";
 export function bindInput(
   canvas: HTMLCanvasElement,
   cam: Parameters<typeof moveCamera>[0],
-  tap: (x: number, y: number) => void,
+  tap: (x: number, y: number, stroke?: "start" | "move") => void,
   finish: () => void,
+  drawing = () => false,
 ) {
   const controller = new AbortController();
   const { signal } = controller;
-  let drag: { id: number; x: number; y: number; start: PointerEvent } | null =
-    null;
+  let drag: {
+    drawing: boolean;
+    id: number;
+    x: number;
+    y: number;
+    start: PointerEvent;
+  } | null = null;
   function cancel() {
     drag = null;
   }
@@ -17,7 +23,14 @@ export function bindInput(
     (e) => {
       if (drag) return;
       canvas.setPointerCapture(e.pointerId);
-      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: e };
+      drag = {
+        drawing: drawing() || e.shiftKey,
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        start: e,
+      };
+      if (drag.drawing) tap(drag.x, drag.y, "start");
     },
     { signal },
   );
@@ -25,12 +38,14 @@ export function bindInput(
     "pointermove",
     (e) => {
       if (drag?.id !== e.pointerId) return;
-      moveCamera(
-        cam,
-        e.clientX - drag.x,
-        e.clientY - drag.y,
-        Math.min(canvas.clientWidth, canvas.clientHeight),
-      );
+      if (drag.drawing) tap(e.clientX, e.clientY, "move");
+      else
+        moveCamera(
+          cam,
+          e.clientX - drag.x,
+          e.clientY - drag.y,
+          Math.min(canvas.clientWidth, canvas.clientHeight),
+        );
       drag.x = e.clientX;
       drag.y = e.clientY;
     },
@@ -42,6 +57,7 @@ export function bindInput(
       if (drag?.id !== e.pointerId) return;
       const { start } = drag;
       if (
+        !drag.drawing &&
         isTap(
           e.clientX - start.clientX,
           e.clientY - start.clientY,

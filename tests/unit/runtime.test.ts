@@ -132,3 +132,27 @@ it("bounds the simulation offset when looking at the horizon", () => {
   shiftWindow(center, { pos: [0, 1, 0], f: [0, 0, -1] });
   expect(Math.abs(center[1] + 4.5)).toBeLessThan(TEXEL / 2);
 });
+it("locks a ripple gesture without rotating or emitting a second tap", () => {
+  const canvas = Object.assign(new EventTarget(), {
+    setPointerCapture: vi.fn(),
+  });
+  const cam = camera(),
+    tap = vi.fn();
+  const input = bindInput(
+    canvas as unknown as HTMLCanvasElement,
+    cam,
+    tap,
+    vi.fn(),
+    () => true,
+  );
+  for (const [i, type] of ["pointerdown", "pointermove", "pointerup"].entries())
+    canvas.dispatchEvent(
+      Object.assign(new Event(type), { clientX: i, clientY: 42, pointerId: 1 }),
+    );
+  expect(tap.mock.calls).toEqual([
+    [0, 42, "start"],
+    [1, 42, "move"],
+  ]);
+  expect(cam.yaw).toBe(0);
+  input.dispose();
+});
