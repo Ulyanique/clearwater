@@ -25,6 +25,8 @@
         Water</button
       ><button type="button" aria-controls="light" aria-pressed="false">
         Light</button
+      ><button type="button" aria-controls="sky" aria-pressed="false">
+        Sky</button
       ><button type="button" aria-controls="display" aria-pressed="false">
         Display
       </button>
@@ -124,6 +126,51 @@
           max="200"
           value="100"
       /></label>
+    </section>
+    <section id="sky" hidden>
+      <label class="switch"
+        >Time of day<input type="checkbox" id="clockMode"
+      /></label>
+      <div class="hours" role="group" aria-label="Jump to time">
+        <button type="button" data-hour="6.5">Rise</button
+        ><button type="button" data-hour="12">Noon</button
+        ><button type="button" data-hour="17.5">Dusk</button
+        ><button type="button" data-hour="0">Night</button>
+      </div>
+      <label for="minutes"
+        >Scene time<output></output
+        ><input
+          id="minutes"
+          name="minutes"
+          type="range"
+          min="0"
+          max="1439"
+          value="720"
+      /></label>
+      <label class="switch"
+        >Auto cycle<input type="checkbox" id="autoCycle"
+      /></label>
+      <label for="duration"
+        >Day length<output></output
+        ><input
+          id="duration"
+          name="duration"
+          type="range"
+          min="30"
+          max="600"
+          value="120"
+      /></label>
+      <label for="clouds"
+        >Cloud cover<output></output
+        ><input
+          id="clouds"
+          name="clouds"
+          type="range"
+          min="0"
+          max="100"
+          value="0"
+      /></label>
+      <p>Turn off Time of day to position the sun manually in Light.</p>
     </section>
     <section id="display" hidden>
       <label

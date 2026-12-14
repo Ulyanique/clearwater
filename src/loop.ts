@@ -2,6 +2,7 @@ export class RenderLoop {
   pending: number | null = null;
   private last: number | null = null;
   private elapsed = 0;
+  frameSeconds = 0; // Unclamped visible time for the sky clock.
   constructor(
     private scheduler: Pick<
       Window,
@@ -23,7 +24,8 @@ export class RenderLoop {
   private tick = (now: number) => {
     this.pending = null;
     if (!this.ready()) return this.pause();
-    const dt = Math.min(0.05, Math.max(0, (now - (this.last ?? now)) / 1000));
+    this.frameSeconds = Math.max(0, (now - (this.last ?? now)) / 1000);
+    const dt = Math.min(0.05, this.frameSeconds);
     this.last = now;
     this.elapsed += dt;
     this.render(this.elapsed, dt);

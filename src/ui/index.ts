@@ -32,9 +32,23 @@ export function mountUI(
     { signal: controller.signal },
   );
   const controls = bindPanel(controller.signal, hideHint, fixed);
+  const hour = Number(query.get("hour") ?? NaN);
+  const clouds = Number(query.get("clouds") ?? NaN);
+  if ((hour >= 0 && hour < 24) || (clouds >= 0 && clouds <= 100)) {
+    const sky = controls.sky.settings();
+    if (hour >= 0 && hour < 24) {
+      sky.minutes = Math.floor(hour * 60);
+      sky.clock = true;
+      sky.auto = false;
+    }
+    if (clouds >= 0 && clouds <= 100) sky.clouds = Math.round(clouds);
+    controls.sky.apply(sky);
+    controls.panel.querySelector("form")!.dispatchEvent(new Event("input"));
+  }
   return {
     capture: bindActions(controls, controller.signal, query),
     panel: controls.panel,
+    daylight: controls.sky.sample,
     setDebug(enabled: boolean) {
       debug = enabled;
       statsBox.hidden = !debug;

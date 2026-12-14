@@ -1,6 +1,8 @@
 uniform float uTint, uCaustic;
 void main(){
   vec3 SUN = DAYLIGHT * mix(vec3(1.12, 0.62, 0.36), vec3(1.), smoothstep(0.14,0.47,uSun.y));
+  SUN = mix(SUN,vec3(0.035,0.065,0.135),uMoon)*uPower;
+  if(uClouds>0.0) SUN*=1.0-0.86*cloudLayer(uSun);
   vec2 ndc = vUv*2.0-1.0;
   vec3 rd = normalize(uF + ndc.x*uAspect*uTanF*uR + ndc.y*uTanF*uU);
   vec3 wd = rd; wd.y = min(wd.y, -0.0015); wd = normalize(wd);
@@ -91,6 +93,7 @@ void main(){
   vec3 SIG_T = (SIG_A + SIG_S) * uDensity * mix(vec3(1.),vec3(2.0,0.82,0.54),uTint);
   vec3 Esun = SUN * Ts * exp(-SIG_T*depthHere/(-sunT.y)) * caus * (-sunT.y) * mix(0.75, 1.0, ao);
   vec3 skyIrr = vec3(0.62, 0.70, 0.78) * PI * 0.22;
+  skyIrr *= mix(vec3(1.0),vec3(0.016,0.037,0.082),uNight);
   vec3 Esky = skyIrr * exp(-(SIG_A + 0.4*SIG_S)*depthHere*1.25) * ao;
   vec3 Lfloor = alb/PI * (Esun + Esky);
 
@@ -120,12 +123,13 @@ void main(){
   float haze = 1.0 - exp(-dist*0.004);
   float muh = max(dot(normalize(vec3(wd.x,0.0,wd.z)), uSun), 0.0);
   vec3 hazeC = vec3(0.60, 0.71, 0.82) + vec3(1.0,0.86,0.66)*(0.22*pow(muh,6.0)+0.3*pow(muh,64.0));
+  hazeC=mix(hazeC,vec3(0.027,0.053,0.115),uNight);
   col = mix(col, hazeC*0.95, haze*0.8);
 
   // sky above horizon
   vec3 skyc = sky(rd);
   float mu = dot(rd, uSun);
-  skyc += SUN*18.0*smoothstep(0.99996, 0.999985, mu);
+  skyc += (1.0-uMoon)*SUN*18.0*smoothstep(0.99996, 0.999985, mu);
   float hz = smoothstep(-0.0005, 0.0015, rd.y);
   col = mix(col, skyc, hz);
 

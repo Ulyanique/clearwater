@@ -1,3 +1,5 @@
+import { paint } from "./range";
+import { bindSky, validateSky, type SkySettings } from "./sky";
 import { sceneState } from "../scene";
 const fields = [
   "density",
@@ -45,15 +47,6 @@ const presets: Record<string, Partial<Values>> = {
   },
 };
 const storageKey = "clearwater.scene.v1";
-export function paint(input: HTMLInputElement, unit = "%") {
-  const text = input.value + unit;
-  input.setAttribute("aria-valuetext", text);
-  input.style.setProperty(
-    "--position",
-    `${(100 * (input.valueAsNumber - Number(input.min))) / (Number(input.max) - Number(input.min))}%`,
-  );
-  (input.previousElementSibling as HTMLOutputElement).value = text;
-}
 export function bindPanel(
   signal: AbortSignal,
   hideHint: () => void,
@@ -61,7 +54,9 @@ export function bindPanel(
 ) {
   const panel = document.querySelector<HTMLDetailsElement>("#scene")!;
   const form = panel.querySelector("form")!;
+  const sky = bindSky(form, signal);
   const settings = {} as Values;
+  const snapshot = () => ({ ...settings, sky: sky.settings() });
   const input = (key: keyof Values) =>
     form.elements.namedItem(key) as HTMLInputElement;
   function read() {
@@ -72,6 +67,7 @@ export function bindPanel(
     }
     return {
       ...sceneState(settings),
+      clouds: sky.settings().clouds / 100,
       tint: settings.tint / 100,
       waves: settings.waves / 100,
       speed: settings.speed / 100,
@@ -85,13 +81,14 @@ export function bindPanel(
     state = read();
     if (!fixed) {
       try {
-        localStorage.setItem(storageKey, JSON.stringify(settings));
+        localStorage.setItem(storageKey, JSON.stringify(snapshot()));
       } catch {
         /* Storage may be disabled. */
       }
     }
   }
-  function apply(values: Partial<Values>) {
+  function apply(values: Partial<Values>, atmosphere?: SkySettings) {
+    sky.apply(atmosphere);
     for (const key of fields)
       input(key).value = String(values[key] ?? input(key).defaultValue);
     update();
@@ -108,7 +105,7 @@ export function bindPanel(
       )
         throw Error("Invalid scene");
     }
-    apply(data);
+    apply(data, validateSky(data.sky));
   }
   if (!fixed) {
     try {
@@ -169,8 +166,9 @@ export function bindPanel(
   );
   return {
     panel,
+    sky,
     restore,
-    serialize: () => JSON.stringify(settings, null, 2),
+    serialize: () => JSON.stringify(snapshot(), null, 2),
     get state() {
       return state;
     },

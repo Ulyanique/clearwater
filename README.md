@@ -14,10 +14,11 @@ Open **Scene** and choose Lagoon, Dawn or Swell, or adjust individual controls. 
 
 - **Water** — density, turquoise tint, wave height and speed, ripple strength.
 - **Light** — sun elevation and direction, exposure, caustic contrast and bloom. Low sun angles warm the light and sky.
+- **Sky** — Rise, Noon, Dusk and Night turn the camera toward the horizon. Drag Scene time or enable Auto cycle (30–600 seconds per day, default 120). Turn off Time of day to return to manual sun angles. Cloud cover works in both modes. The sun and moon follow stylized arcs, not a geographic ephemeris.
 - **Display** — choose quality, custom scale, glare and the performance monitor. Apply rebuilds GPU resources without navigating, restarting transient ripples. Display options are reflected in the URL when supported.
 - **Save PNG** captures the next rendered frame without the interface. Fullscreen depends on browser and embedding permissions.
 
-Water and light values are saved locally where available. Export/import these ten sliders via JSON under Display. Reset scene restores the sliders, not display preferences. Fixed-time captures bypass local storage.
+Water, light and sky settings are saved locally where available. Export/import them via JSON under Display. Older files without sky settings still work. Reset scene restores the sliders, not display preferences. Fixed-time captures bypass local storage.
 
  Rendering pauses in hidden tabs. After WebGL context restoration the renderer rebuilds GPU resources without navigating. Camera angles and scene controls persist; simulation time and ripples restart.
 
@@ -25,6 +26,8 @@ Needs WebGL2 with float render targets (`EXT_color_buffer_float`). Resolution ad
 
 | URL option | Effect |
 | --- | --- |
+| `?hour=0&clouds=20&pitch=0` | Moonlight. Decimal hours in [0,24), cloud cover 0–100 percent. |
+| `?hour=17.5&clouds=52&yaw=1.14&pitch=0` | Sunset with moving clouds |
 | `?debug` | Frame timing, resolution, live texture storage estimate and GPU pass timings |
 | `?quality=low` | 50% render scale, 128² single-pass caustics grid, 512² caustics texture, no diffraction glare |
 | `?quality=medium` / `high` / `ultra` | Lock render scale to 72% / 90% / 100% respectively |

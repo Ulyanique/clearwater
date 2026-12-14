@@ -370,3 +370,43 @@ canvas {
 body.clean > :not(canvas) {
   visibility: hidden;
 }
+
+#scene .hours {
+  display: flex;
+  gap: 4px;
+  margin: 4px 0 16px;
+}
+#scene .hours button {
+  font-size: 12px;
+  padding: 8px 0;
+}
+#scene .hours button:first-child {
+  background: linear-gradient(160deg, #e39d72, #784660);
+}
+#scene .hours button:nth-child(2) {
+  background: linear-gradient(160deg, #399cc0, #13627a);
+}
+#scene .hours button:nth-child(3) {
+  background: linear-gradient(160deg, #ab719b, #994529);
+}
+#scene .hours button:last-child {
+  background: linear-gradient(160deg, #304472, #101830);
+}
+#scene #sky p {
+  color: #c1d8d7;
+  font-size: 12px;
+  line-height: 1.45;
+}
+#scene label:has(input:disabled) {
+  opacity: 0.55;
+}
+#scene #minutes::-webkit-slider-runnable-track {
+  background: linear-gradient(
+    90deg,
+    #383863,
+    #fdab76 26%,
+    #7cdbed 49%,
+    #ffad72 73%,
+    #383863
+  );
+}

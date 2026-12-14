@@ -27,8 +27,16 @@ export function createWaterPass(
     hdrRT: ReturnType<Device["rt"]>,
     B: ReturnType<typeof cameraBasis>,
     t: number,
-    { SUNV, density, tint, caustic }: ReturnType<typeof mountUI>["state"],
+    {
+      SUNV: manual,
+      density,
+      tint,
+      caustic,
+      clouds,
+    }: ReturnType<typeof mountUI>["state"],
+    sky: ReturnType<ReturnType<typeof mountUI>["daylight"]>,
   ) {
+    const SUNV = sky?.SUNV ?? manual;
     const { w: W, h: H } = hdrRT;
     device.profiler?.pass("Caustics");
     const causShift = caustics.render(SUNV, surfRT.t);
@@ -42,6 +50,10 @@ export function createWaterPass(
     bindT(2, pebTex);
     bindT(3, ripples.texture);
     const u = pMain.u;
+    gl.uniform1f(u.uNight, sky?.night ?? 0);
+    gl.uniform1f(u.uMoon, sky?.moon ? 1 : 0);
+    gl.uniform1f(u.uPower, sky?.power ?? 1);
+    gl.uniform1f(u.uClouds, clouds);
     gl.uniform1f(u.uDensity, density);
     gl.uniform1f(u.uTint, tint);
     gl.uniform1f(u.uCaustic, caustic);

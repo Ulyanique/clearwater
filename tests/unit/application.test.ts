@@ -180,3 +180,15 @@ it("rebuilds display resources on demand and reports allocation failure", () => 
   blocked.mockRestore();
   app.dispose();
 });
+it("renders the moon after selecting the night viewpoint", () => {
+  const { context, gl } = mock();
+  canvas.getContext = context;
+  const app = start(canvas, "bed", new URLSearchParams("noglare"));
+  image.dispatchEvent(new Event("load"));
+  document.querySelector<HTMLButtonElement>('[data-hour="0"]')!.click();
+  tick(0);
+  const direction = gl.uniform3fv.mock.calls[0][1];
+  expect(direction[1]).toBeCloseTo(0.46);
+  expect(direction[0]).toBeCloseTo(0);
+  app.dispose();
+});

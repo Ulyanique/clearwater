@@ -195,3 +195,40 @@ test("changes presets and render scale live and saves a PNG", async ({
   await page.reload();
   await expect(page.locator("#density")).toHaveValue("72");
 });
+for (const [name, hour, yaw, clouds] of [
+  ["moonlight", 0, 0, 20],
+  ["sunset", 17.5, 1.14, 52],
+] as const) {
+  test(`reference: sky ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 420 });
+    await page.goto(
+      `${url}?t=5&frames=1&noglare&hour=${hour}&pitch=0&yaw=${yaw}&clouds=${clouds}`,
+    );
+    await page.waitForFunction(
+      'window.__frames===1 || !document.querySelector("#err").hidden',
+    );
+    await expect(page.locator("#err")).toBeEmpty();
+    await expect(page.locator("canvas")).toHaveScreenshot(`${name}.png`, {
+      maxDiffPixelRatio: 0.005,
+      timeout: 30000,
+    });
+  });
+}
+test("sky controls drive time and release manual light settings", async ({
+  page,
+}) => {
+  await page.goto(url + "?quality=low");
+  await page.locator("summary").click();
+  await page.getByRole("button", { name: "Sky", exact: true }).click();
+  await page.getByRole("button", { name: "Night" }).click();
+  await expect(page.locator("#minutes")).toHaveValue("0");
+  await expect(page.locator("#elevation")).toBeDisabled();
+  await page.locator("#autoCycle").check();
+  await expect(page.locator("#minutes")).not.toHaveValue("0", {
+    timeout: 20000,
+  });
+  await page.locator("#clockMode").uncheck();
+  await expect(page.locator("#autoCycle")).not.toBeChecked();
+  await expect(page.locator("#elevation")).toBeEnabled();
+  await expect(page.locator("#err")).toBeEmpty();
+});

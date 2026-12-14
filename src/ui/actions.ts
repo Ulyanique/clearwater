@@ -1,4 +1,5 @@
-import { paint, type bindPanel } from "./scenePanel";
+import { paint } from "./range";
+import type { bindPanel } from "./scenePanel";
 export function bindActions(
   controls: ReturnType<typeof bindPanel>,
   signal: AbortSignal,

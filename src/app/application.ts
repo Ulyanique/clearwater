@@ -37,6 +37,16 @@ export function start(
   const { signal } = app;
   const ui = app.own(mountUI(fixed, query.has("debug"), query));
   const cam = { yaw: options.yaw, pitch: options.pitch, vy: 0, vp: 0, h: 1.55 };
+  ui.panel.addEventListener(
+    "looksky",
+    () => {
+      const direction = ui.daylight(0)!.SUNV;
+      cam.yaw = Math.atan2(direction[0], -direction[2]);
+      cam.pitch = 0;
+      cam.vy = cam.vp = 0;
+    },
+    { signal },
+  );
   let session: ReturnType<typeof initialize> | undefined;
   function stop() {
     session?.dispose();
@@ -221,7 +231,7 @@ export function start(
           if (drop) drop[3] *= ui.state.strength;
           ripples.step(basis, drop);
           tap = undefined;
-          water(hdr, basis, t, ui.state);
+          water(hdr, basis, t, ui.state, ui.daylight(loop.frameSeconds));
           pipeline.post(
             t,
             ui.state.exposure,

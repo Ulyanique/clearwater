@@ -386,6 +386,46 @@ canvas {
 body.clean > :not(canvas) {
   visibility: hidden;
 }
+
+#scene .hours {
+  display: flex;
+  gap: 4px;
+  margin: 4px 0 16px;
+}
+#scene .hours button {
+  font-size: 12px;
+  padding: 8px 0;
+}
+#scene .hours button:first-child {
+  background: linear-gradient(160deg, #e39d72, #784660);
+}
+#scene .hours button:nth-child(2) {
+  background: linear-gradient(160deg, #399cc0, #13627a);
+}
+#scene .hours button:nth-child(3) {
+  background: linear-gradient(160deg, #ab719b, #994529);
+}
+#scene .hours button:last-child {
+  background: linear-gradient(160deg, #304472, #101830);
+}
+#scene #sky p {
+  color: #c1d8d7;
+  font-size: 12px;
+  line-height: 1.45;
+}
+#scene label:has(input:disabled) {
+  opacity: 0.55;
+}
+#scene #minutes::-webkit-slider-runnable-track {
+  background: linear-gradient(
+    90deg,
+    #383863,
+    #fdab76 26%,
+    #7cdbed 49%,
+    #ffad72 73%,
+    #383863
+  );
+}
 </style>
   </head>
   <body>
@@ -417,6 +457,8 @@ body.clean > :not(canvas) {
         Water</button
       ><button type="button" aria-controls="light" aria-pressed="false">
         Light</button
+      ><button type="button" aria-controls="sky" aria-pressed="false">
+        Sky</button
       ><button type="button" aria-controls="display" aria-pressed="false">
         Display
       </button>
@@ -516,6 +558,51 @@ body.clean > :not(canvas) {
           max="200"
           value="100"
       /></label>
+    </section>
+    <section id="sky" hidden>
+      <label class="switch"
+        >Time of day<input type="checkbox" id="clockMode"
+      /></label>
+      <div class="hours" role="group" aria-label="Jump to time">
+        <button type="button" data-hour="6.5">Rise</button
+        ><button type="button" data-hour="12">Noon</button
+        ><button type="button" data-hour="17.5">Dusk</button
+        ><button type="button" data-hour="0">Night</button>
+      </div>
+      <label for="minutes"
+        >Scene time<output></output
+        ><input
+          id="minutes"
+          name="minutes"
+          type="range"
+          min="0"
+          max="1439"
+          value="720"
+      /></label>
+      <label class="switch"
+        >Auto cycle<input type="checkbox" id="autoCycle"
+      /></label>
+      <label for="duration"
+        >Day length<output></output
+        ><input
+          id="duration"
+          name="duration"
+          type="range"
+          min="30"
+          max="600"
+          value="120"
+      /></label>
+      <label for="clouds"
+        >Cloud cover<output></output
+        ><input
+          id="clouds"
+          name="clouds"
+          type="range"
+          min="0"
+          max="100"
+          value="0"
+      /></label>
+      <p>Turn off Time of day to position the sun manually in Light.</p>
     </section>
     <section id="display" hidden>
       <label
@@ -865,6 +952,7 @@ var Clearwater = (() => {
 
   // src/loop.ts
   var RenderLoop = class {
+    // Unclamped visible time for the sky clock.
     constructor(scheduler, ready, render) {
       __publicField(this, "scheduler", scheduler);
       __publicField(this, "ready", ready);
@@ -872,10 +960,12 @@ var Clearwater = (() => {
       __publicField(this, "pending", null);
       __publicField(this, "last", null);
       __publicField(this, "elapsed", 0);
+      __publicField(this, "frameSeconds", 0);
       __publicField(this, "tick", (now) => {
         this.pending = null;
         if (!this.ready()) return this.pause();
-        const dt = Math.min(0.05, Math.max(0, (now - (this.last ?? now)) / 1e3));
+        this.frameSeconds = Math.max(0, (now - (this.last ?? now)) / 1e3);
+        const dt = Math.min(0.05, this.frameSeconds);
         this.last = now;
         this.elapsed += dt;
         this.render(this.elapsed, dt);
@@ -1007,9 +1097,9 @@ var Clearwater = (() => {
     const p = gl.createProgram();
     if (!p) throw Error(`Cannot allocate program ${name}`);
     const shaders2 = [];
-    function compile(type, src, label) {
+    function compile(type, src, label2) {
       const shader = gl.createShader(type);
-      if (!shader) throw Error(`Cannot allocate shader ${label}`);
+      if (!shader) throw Error(`Cannot allocate shader ${label2}`);
       shaders2.push(shader);
       gl.shaderSource(shader, src);
       gl.compileShader(shader);
@@ -1017,7 +1107,7 @@ var Clearwater = (() => {
         const log = gl.getShaderInfoLog(shader) ?? "Compilation failed";
         const line = Number(/ERROR: \d+:(\d+)/.exec(log)?.[1]);
         const excerpt = line ? src.split("\n").map((text, i) => `${i + 1}  ${text}`).slice(Math.max(0, line - 4), line + 2).join("\n") : "";
-        throw Error(`Shader ${label}: ${log}
+        throw Error(`Shader ${label2}: ${log}
 ${excerpt}`);
       }
       return shader;
@@ -1172,7 +1262,7 @@ ${excerpt}`);
   var surface_default = "uniform sampler2D uSurf, uCaus, uPeb, uRip;\nuniform vec3 uCam, uR, uU, uF, uSun;\nuniform float uTanF, uAspect, uL, uDepth, uTime, uRipSize;\nuniform vec2 uCausShift, uRipCenter;\n\nconst float IOR = 1.3335;\nconst vec3 SIG_A = vec3(0.40, 0.074, 0.088);\nconst vec3 SIG_S = vec3(0.028, 0.052, 0.068);\nuniform float uDensity;\nconst vec3 DAYLIGHT = vec3(1.0, 0.90, 0.74) * 6.0;\nconst float PI = 3.14159265359;\n\nfloat hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }\nfloat vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.-2.*f);\n  return mix(mix(hash12(i),hash12(i+vec2(1,0)),u.x), mix(hash12(i+vec2(0,1)),hash12(i+vec2(1,1)),u.x), u.y); }\n";
 
   // src/shaders/water/atmosphere.glsl?raw
-  var atmosphere_default = "float ridge(float a){ // periodic headland silhouette, elevation in radians (~1.5-4 deg)\n  return 0.040 + 0.016*sin(a*2.0+0.7) + 0.011*sin(a*5.0+2.1) + 0.006*sin(a*11.0+0.3) + 0.003*sin(a*23.0+1.7);\n}\nfloat fbm2(vec2 p){ float v=0., a=0.5; for(int i=0;i<4;i++){ v+=a*vnoise(p); p=p*2.03+17.1; a*=0.5; } return v; }\nvec3 sky(vec3 d){\n  float e = d.y;\n  float mu = dot(d, uSun);\n  vec3 zen = vec3(0.11, 0.27, 0.62), hor = vec3(0.66, 0.78, 0.90);\n  float dawn = 1.0-smoothstep(0.14,0.47,uSun.y);\n  hor = mix(hor, vec3(1.18,0.61,0.37), dawn);\n  zen = mix(zen, vec3(0.18,0.15,0.35), dawn);\n  vec3 c = mix(hor, zen, pow(clamp(e,0.,1.), 0.42));\n  c += vec3(1.0, 0.86, 0.66) * (0.22*pow(max(mu,0.),6.) + 0.30*pow(max(mu,0.),64.) + 1.6*pow(max(mu,0.),2400.));\n  // distant headland: pine canopy over pale limestone, softened by ~2 km of air\n  float a = atan(d.z, d.x);\n  float r = ridge(a) + 0.0045*(vnoise(vec2(a*260.0, 0.0))-0.5) + 0.002*(vnoise(vec2(a*900.0, 3.0))-0.5);\n  float back = smoothstep(-0.3, 0.95, dot(normalize(vec2(d.x,d.z)+1e-5), normalize(vec2(uSun.x,uSun.z))));\n  float u = clamp(e / max(r, 1e-3), 0.0, 1.0);\n  vec2 q = vec2(a*420.0, e*420.0);\n  float tex = fbm2(q);\n  vec3 pine = vec3(0.045, 0.070, 0.042) * (0.6 + 0.8*tex);\n  vec3 rock = vec3(0.30, 0.28, 0.23) * (0.55 + 0.7*fbm2(q*1.7+5.0));\n  float cliff = smoothstep(0.42, 0.18, u + 0.25*(tex-0.5)) * smoothstep(0.35, 0.75, vnoise(vec2(a*18.0, 1.0)));\n  vec3 land = mix(pine, rock, cliff);\n  land *= mix(1.0, 0.45, back);                         // backlit toward the sun\n  land = mix(land, hor*0.92, 0.38 + 0.25*back);          // aerial perspective\n  float w = fwidth(e)*1.2 + 2e-4;\n  c = mix(c, land, smoothstep(r+w, r-w, e) * step(-0.3, e));\n  return c;\n}\n";
+  var atmosphere_default = "float ridge(float a){ // periodic headland silhouette, elevation in radians (~1.5-4 deg)\n  return 0.040 + 0.016*sin(a*2.0+0.7) + 0.011*sin(a*5.0+2.1) + 0.006*sin(a*11.0+0.3) + 0.003*sin(a*23.0+1.7);\n}\nfloat fbm2(vec2 p){ float v=0., a=0.5; for(int i=0;i<4;i++){ v+=a*vnoise(p); p=p*2.03+17.1; a*=0.5; } return v; }\nuniform float uNight, uMoon, uPower, uClouds;\n\n// Project the visible hemisphere to a disk; no azimuth seam at the poles.\nfloat stars(vec3 d){\n  vec2 p = d.xz/(1.0+max(d.y,0.0))*82.0;\n  vec2 cell = floor(p);\n  float seed = hash12(cell);\n  vec2 offset = vec2(hash12(cell+2.7),hash12(cell+19.3));\n  float radius = length(fract(p)-mix(vec2(0.2),vec2(0.8),offset));\n  float core = 1.0-smoothstep(0.0,0.14,radius);\n  return smoothstep(0.92,1.0,seed)*core*smoothstep(0.04,0.26,d.y);\n}\nfloat cloudLayer(vec3 d){\n  vec2 p = d.xz/(max(d.y,0.0)+0.12)*1.6 + uTime*vec2(0.012,0.004);\n  float f = fbm2(p);\n  return smoothstep(0.62,0.87,f+uClouds*0.46)*smoothstep(0.0,0.2,uClouds)*smoothstep(0.015,0.14,d.y);\n}\nvec3 sky(vec3 d){\n  float e = d.y;\n  float mu = dot(d, uSun);\n  vec3 zen = vec3(0.11, 0.27, 0.62), hor = vec3(0.66, 0.78, 0.90);\n  float dawn = 1.0-smoothstep(0.14,0.47,uSun.y);\n  hor = mix(hor, vec3(1.18,0.61,0.37), dawn);\n  zen = mix(zen, vec3(0.18,0.15,0.35), dawn);\n  hor = mix(hor,vec3(0.027,0.053,0.115),uNight);\n  zen = mix(zen,vec3(0.002,0.006,0.027),uNight);\n  vec3 c = mix(hor, zen, pow(clamp(e,0.,1.), 0.42));\n  c += (1.0-uMoon)*uPower*vec3(1.0, 0.86, 0.66) * (0.22*pow(max(mu,0.),6.) + 0.30*pow(max(mu,0.),64.) + 1.6*pow(max(mu,0.),2400.));\n  if(uNight>0.0) c += vec3(0.68,0.8,1.0)*stars(d)*uNight*uNight;\n  if(uMoon>0.0){\n    float disc=1.0-smoothstep(0.013,0.016,length(d-uSun));\n    float glow=pow(max(mu,0.0),125.0);\n    c+=vec3(0.62,0.78,1.0)*uPower*(disc*3.8+glow*0.18);\n  }\n  if(uClouds>0.0){\n    float cloud=cloudLayer(d);\n    vec3 lit=mix(vec3(1.0,1.08,1.13),vec3(1.55,0.73,0.40),dawn);\n    lit=mix(lit,vec3(0.045,0.066,0.13),uNight);\n    c=mix(c,lit*(1.2-0.52*cloud+0.65*pow(max(mu,0.0),8.0)),cloud*0.88);\n  }\n  // distant headland: pine canopy over pale limestone, softened by ~2 km of air\n  float a = atan(d.z, d.x);\n  float r = ridge(a) + 0.0045*(vnoise(vec2(a*260.0, 0.0))-0.5) + 0.002*(vnoise(vec2(a*900.0, 3.0))-0.5);\n  float back = smoothstep(-0.3, 0.95, dot(normalize(vec2(d.x,d.z)+1e-5), normalize(vec2(uSun.x,uSun.z))));\n  float u = clamp(e / max(r, 1e-3), 0.0, 1.0);\n  vec2 q = vec2(a*420.0, e*420.0);\n  float tex = fbm2(q);\n  vec3 pine = vec3(0.045, 0.070, 0.042) * (0.6 + 0.8*tex);\n  vec3 rock = vec3(0.30, 0.28, 0.23) * (0.55 + 0.7*fbm2(q*1.7+5.0));\n  float cliff = smoothstep(0.42, 0.18, u + 0.25*(tex-0.5)) * smoothstep(0.35, 0.75, vnoise(vec2(a*18.0, 1.0)));\n  vec3 land = mix(pine, rock, cliff);\n  land *= 1.0-0.96*uNight;\n  land *= mix(1.0, 0.45, back);                         // backlit toward the sun\n  land = mix(land, hor*0.92, 0.38 + 0.25*back);          // aerial perspective\n  float w = fwidth(e)*1.2 + 2e-4;\n  c = mix(c, land, smoothstep(r+w, r-w, e) * step(-0.3, e));\n  return c;\n}\n";
 
   // src/shaders/water/sampling.glsl?raw
   var sampling_default = "vec4 texBS(sampler2D t, vec2 uv){ // cubic B-spline filtering in 4 bilinear taps: smooth slopes -> smooth highlights\n  vec2 ts = vec2(textureSize(t,0)); vec2 p = uv*ts - 0.5; vec2 f = fract(p); p = floor(p);\n  vec2 f2 = f*f, f3 = f2*f;\n  vec2 w0 = (-f3 + 3.0*f2 - 3.0*f + 1.0)/6.0, w1 = (3.0*f3 - 6.0*f2 + 4.0)/6.0;\n  vec2 w2 = (-3.0*f3 + 3.0*f2 + 3.0*f + 1.0)/6.0, w3 = f3/6.0;\n  vec2 g0 = w0+w1, g1 = w2+w3; vec2 h0 = (w1/g0 - 0.5 + p)/ts, h1 = (w3/g1 + 1.5 + p)/ts;\n  return (texture(t, vec2(h0.x,h0.y))*g0.x + texture(t, vec2(h1.x,h0.y))*g1.x)*g0.y\n       + (texture(t, vec2(h0.x,h1.y))*g0.x + texture(t, vec2(h1.x,h1.y))*g1.x)*g1.y;\n}\n";
@@ -1184,7 +1274,7 @@ ${excerpt}`);
   var fresnel_default = "float fresnel(float ci, float n){\n  ci = clamp(ci, 0.0, 1.0);\n  float st2 = (1.0-ci*ci)/(n*n); if (st2 >= 1.0) return 1.0;\n  float ct = sqrt(1.0-st2);\n  float rs = (ci - n*ct)/(ci + n*ct), rp = (n*ci - ct)/(n*ci + ct);\n  return 0.5*(rs*rs + rp*rp);\n}\n";
 
   // src/shaders/water/water.frag?raw
-  var water_default = "uniform float uTint, uCaustic;\nvoid main(){\n  vec3 SUN = DAYLIGHT * mix(vec3(1.12, 0.62, 0.36), vec3(1.), smoothstep(0.14,0.47,uSun.y));\n  vec2 ndc = vUv*2.0-1.0;\n  vec3 rd = normalize(uF + ndc.x*uAspect*uTanF*uR + ndc.y*uTanF*uU);\n  vec3 wd = rd; wd.y = min(wd.y, -0.0015); wd = normalize(wd);\n\n  // ---- surface intersection (height field, fixed-point) ----\n  float t = -uCam.y / wd.y;\n  vec2 xz; vec4 A; vec4 B; vec4 R;\n  const mat2 M = mat2(0.8, -0.6, 0.6, 0.8);\n  const float SC = 0.41, WB = 0.10;\n  float hsum = 0.0;\n  for (int i=0;i<3;i++){\n    xz = uCam.xz + wd.xz*t;\n    A = texture(uSurf, xz/uL);\n    B = texture(uSurf, (M*xz)/(uL*SC) + 0.37);\n    vec2 ruv = (xz - uRipCenter)/uRipSize + 0.5;\n    R = texture(uRip, ruv);\n    hsum = A.x + WB*SC*B.x + R.x;\n    t = (hsum - uCam.y) / wd.y;\n  }\n  vec3 P = uCam + wd*t;\n  A = texBS(uSurf, P.xz/uL);\n  B = texBS(uSurf, (M*P.xz)/(uL*SC) + 0.37);\n  vec2 slope = A.yz + WB*(transpose(M)*B.yz) + R.yz;\n  const mat2 M2 = mat2(0.28, 0.96, -0.96, 0.28);\n  vec4 Cm = texture(uSurf, (M2*P.xz)/(uL*0.13) + 0.71);\n  slope += 0.13*exp(-t*0.18)*(transpose(M2)*Cm.yz);\n  float var = max(A.w - dot(A.yz,A.yz), 0.0) + WB*WB*max(B.w - dot(B.yz,B.yz), 0.0);\n  vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));\n  float dist = t;\n\n  vec3 v = -wd;\n  float nv = dot(n, v);\n  if (nv < 0.02) { n = normalize(n + v*(0.02-nv)); nv = dot(n,v); }\n  float F = fresnel(nv, IOR);\n\n  // ---- reflection ----\n  vec3 rr = reflect(wd, n); rr.y = abs(rr.y);\n  vec3 refl = sky(rr) * 1.25;\n\n  // sun glints: GGX with slope-variance widening (LEAN-style)\n  float a2 = 0.00012 + 1.2*var;\n  vec3 h = normalize(v + uSun);\n  float nh = max(dot(n,h),0.0), nl = max(dot(n,uSun),0.0);\n  float c2 = max(nh*nh, 1e-4); float tan2 = (1.0-c2)/c2;\n  float D = exp(-tan2/a2)/(PI*a2*c2*c2);             // Beckmann: no long GGX tail, crisp glints\n  float Vis = 0.5/(nl*sqrt(nv*nv*(1.0-a2)+a2) + nv*sqrt(nl*nl*(1.0-a2)+a2) + 1e-5);\n  float Fh = fresnel(max(dot(h,v),0.0), IOR);\n  vec3 spec = SUN * min(D*Vis*Fh*nl, 12000.0);\n\n  // ---- refraction / underwater ----\n  vec3 tr = refract(wd, n, 1.0/IOR);\n  float fy = -floorDepth(P.xz);\n  float s = (fy - P.y)/tr.y; vec3 FP = P + tr*s;\n  for (int i=0;i<2;i++){ fy = -floorDepth(FP.xz); s = (fy - P.y)/tr.y; FP = P + tr*s; }\n  s = max(s, 0.0);\n\n  // bottom made of zones: fine pebbles, coarse cobbles, and sand that fills the gaps first\n  float hgt, hgt2;\n  vec3 pf = pebbles(FP.xz, 1.0, hgt);\n  vec3 pc = pebbles(FP.xz.yx*vec2(-1.0,1.0) + 5.3, 1.7, hgt2);\n  float coarse = smoothstep(0.45, 0.62, fbm2(FP.xz*0.21 + 40.0));\n  vec3 alb = mix(pf, pc, coarse); hgt = mix(hgt, hgt2, coarse);\n  float zone = fbm2(FP.xz*0.16 + 3.0) + 0.10*(vnoise(FP.xz*2.5)-0.5);\n  float sandM = smoothstep(hgt + 0.02, hgt + 0.16, (zone - 0.46)*1.6);\n  float marks = 0.5 + 0.5*sin(dot(FP.xz, vec2(0.93, 0.37))*16.0 + 3.0*vnoise(FP.xz*0.8));\n  vec3 sand = vec3(0.60, 0.55, 0.44) * (0.82 + 0.22*vnoise(FP.xz*40.0) + 0.10*marks);\n  sand = sand*sand*1.4; // to linear-ish, matching the texture\n  alb = mix(alb, sand, sandM); hgt = mix(hgt, 0.42 + 0.05*marks, sandM);\n  alb = mix(vec3(dot(alb,vec3(0.3,0.55,0.15))), alb, 0.8) * vec3(1.10, 1.0, 0.86);\n  // large-scale variation: sun-bleached patches, darker weedy hollows, a hint of olive film\n  float big = vnoise(FP.xz*0.45) * 0.65 + vnoise(FP.xz*1.3+3.1) * 0.35;\n  float weed = smoothstep(0.55, 0.85, vnoise(FP.xz*0.32 + 11.0));\n  alb *= mix(0.62, 1.22, big);\n  alb = mix(alb, alb*vec3(0.55, 0.62, 0.40), weed*0.7); alb = mix(vec3(0.30,0.29,0.27), pow(alb, vec3(1.2)), 0.72) * 0.6;\n\n  vec3 sunT = refract(-uSun, vec3(0,1,0), 1.0/IOR);\n  float Ts = 1.0 - fresnel(uSun.y, IOR);\n  float depthHere = max(P.y - FP.y, 0.0);\n  // relief: nudge caustic lookup by pseudo height along the sun path; darken gaps a little\n  vec2 cuv = (FP.xz - uCausShift + sunT.xz/(-sunT.y)*(hgt-0.35)*0.05)/uL;\n  vec3 caus = texture(uCaus, cuv, 1.0).rgb;\n  // touch ripples focus light too: first-order lensing from the local curvature where the sun ray entered\n  vec2 S = FP.xz - sunT.xz*depthHere/(-sunT.y);\n  float lap = texture(uRip, (S - uRipCenter)/uRipSize + 0.5).a;\n  caus *= clamp(1.0/(1.0 + 0.12*depthHere*lap), 0.45, 3.0);\n  float ao = mix(0.55, 1.0, smoothstep(0.08, 0.42, hgt));\n  if (uCaustic != 1.0) caus = max(vec3(0.), mix(vec3(1.), caus, uCaustic));\n  vec3 SIG_T = (SIG_A + SIG_S) * uDensity * mix(vec3(1.),vec3(2.0,0.82,0.54),uTint);\n  vec3 Esun = SUN * Ts * exp(-SIG_T*depthHere/(-sunT.y)) * caus * (-sunT.y) * mix(0.75, 1.0, ao);\n  vec3 skyIrr = vec3(0.62, 0.70, 0.78) * PI * 0.22;\n  vec3 Esky = skyIrr * exp(-(SIG_A + 0.4*SIG_S)*depthHere*1.25) * ao;\n  vec3 Lfloor = alb/PI * (Esun + Esky);\n\n  vec3 Tv = exp(-SIG_T*s);\n  float cosS = dot(sunT, -tr);\n  float g = 0.8; float ph = (1.0-g*g)/(4.0*PI*pow(1.0+g*g-2.0*g*cosS, 1.5));\n  vec3 Lmid = SUN*Ts*exp(-SIG_T*depthHere*0.5/(-sunT.y))*(ph+0.02) + skyIrr*exp(-SIG_A*depthHere*0.6)/(4.0*PI);\n  vec3 Lin = SIG_S/SIG_T * Lmid * (1.0 - Tv) * 3.2;\n  vec3 under = Lfloor*Tv + Lin;\n  // suspended specks at three depths: tiny sunlit particles that give the water column volume\n  for (int k=0;k<3;k++){\n    float dz = 0.22 + 0.38*float(k);\n    float tt = dz / max(-tr.y, 0.05);\n    vec2 q = (P.xz + tr.xz*tt)*48.0 + vec2(uTime*(0.05+0.03*float(k)), uTime*0.02) + float(k)*17.0;\n    vec2 id = floor(q), f = fract(q) - 0.5;\n    float r = hash12(id + float(k)*13.1);\n    vec2 of = vec2(hash12(id+3.1), hash12(id+7.7)) - 0.5;\n    float fw = fwidth(q.x) + fwidth(q.y);\n    float dot_ = smoothstep(0.10 + fw, 0.0, length(f - of*0.6)) * step(0.988, r) * step(tt, s);\n    float fade = exp(-SIG_T.g*tt*2.0) * smoothstep(1.2, 0.3, fw);\n    under += dot_ * fade * SUN * Ts * 0.022 * mix(vec3(0.9,1.0,0.95), vec3(0.4,0.35,0.3), step(0.992, r));\n  }\n\n  vec3 col = F*refl + (1.0-F)*under + spec;\n\n  // distant haze over the water\n  float haze = 1.0 - exp(-dist*0.004);\n  float muh = max(dot(normalize(vec3(wd.x,0.0,wd.z)), uSun), 0.0);\n  vec3 hazeC = vec3(0.60, 0.71, 0.82) + vec3(1.0,0.86,0.66)*(0.22*pow(muh,6.0)+0.3*pow(muh,64.0));\n  col = mix(col, hazeC*0.95, haze*0.8);\n\n  // sky above horizon\n  vec3 skyc = sky(rd);\n  float mu = dot(rd, uSun);\n  skyc += SUN*18.0*smoothstep(0.99996, 0.999985, mu);\n  float hz = smoothstep(-0.0005, 0.0015, rd.y);\n  col = mix(col, skyc, hz);\n\n  o = vec4(max(col, 0.0), 1.0);\n}\n";
+  var water_default = "uniform float uTint, uCaustic;\nvoid main(){\n  vec3 SUN = DAYLIGHT * mix(vec3(1.12, 0.62, 0.36), vec3(1.), smoothstep(0.14,0.47,uSun.y));\n  SUN = mix(SUN,vec3(0.035,0.065,0.135),uMoon)*uPower;\n  if(uClouds>0.0) SUN*=1.0-0.86*cloudLayer(uSun);\n  vec2 ndc = vUv*2.0-1.0;\n  vec3 rd = normalize(uF + ndc.x*uAspect*uTanF*uR + ndc.y*uTanF*uU);\n  vec3 wd = rd; wd.y = min(wd.y, -0.0015); wd = normalize(wd);\n\n  // ---- surface intersection (height field, fixed-point) ----\n  float t = -uCam.y / wd.y;\n  vec2 xz; vec4 A; vec4 B; vec4 R;\n  const mat2 M = mat2(0.8, -0.6, 0.6, 0.8);\n  const float SC = 0.41, WB = 0.10;\n  float hsum = 0.0;\n  for (int i=0;i<3;i++){\n    xz = uCam.xz + wd.xz*t;\n    A = texture(uSurf, xz/uL);\n    B = texture(uSurf, (M*xz)/(uL*SC) + 0.37);\n    vec2 ruv = (xz - uRipCenter)/uRipSize + 0.5;\n    R = texture(uRip, ruv);\n    hsum = A.x + WB*SC*B.x + R.x;\n    t = (hsum - uCam.y) / wd.y;\n  }\n  vec3 P = uCam + wd*t;\n  A = texBS(uSurf, P.xz/uL);\n  B = texBS(uSurf, (M*P.xz)/(uL*SC) + 0.37);\n  vec2 slope = A.yz + WB*(transpose(M)*B.yz) + R.yz;\n  const mat2 M2 = mat2(0.28, 0.96, -0.96, 0.28);\n  vec4 Cm = texture(uSurf, (M2*P.xz)/(uL*0.13) + 0.71);\n  slope += 0.13*exp(-t*0.18)*(transpose(M2)*Cm.yz);\n  float var = max(A.w - dot(A.yz,A.yz), 0.0) + WB*WB*max(B.w - dot(B.yz,B.yz), 0.0);\n  vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));\n  float dist = t;\n\n  vec3 v = -wd;\n  float nv = dot(n, v);\n  if (nv < 0.02) { n = normalize(n + v*(0.02-nv)); nv = dot(n,v); }\n  float F = fresnel(nv, IOR);\n\n  // ---- reflection ----\n  vec3 rr = reflect(wd, n); rr.y = abs(rr.y);\n  vec3 refl = sky(rr) * 1.25;\n\n  // sun glints: GGX with slope-variance widening (LEAN-style)\n  float a2 = 0.00012 + 1.2*var;\n  vec3 h = normalize(v + uSun);\n  float nh = max(dot(n,h),0.0), nl = max(dot(n,uSun),0.0);\n  float c2 = max(nh*nh, 1e-4); float tan2 = (1.0-c2)/c2;\n  float D = exp(-tan2/a2)/(PI*a2*c2*c2);             // Beckmann: no long GGX tail, crisp glints\n  float Vis = 0.5/(nl*sqrt(nv*nv*(1.0-a2)+a2) + nv*sqrt(nl*nl*(1.0-a2)+a2) + 1e-5);\n  float Fh = fresnel(max(dot(h,v),0.0), IOR);\n  vec3 spec = SUN * min(D*Vis*Fh*nl, 12000.0);\n\n  // ---- refraction / underwater ----\n  vec3 tr = refract(wd, n, 1.0/IOR);\n  float fy = -floorDepth(P.xz);\n  float s = (fy - P.y)/tr.y; vec3 FP = P + tr*s;\n  for (int i=0;i<2;i++){ fy = -floorDepth(FP.xz); s = (fy - P.y)/tr.y; FP = P + tr*s; }\n  s = max(s, 0.0);\n\n  // bottom made of zones: fine pebbles, coarse cobbles, and sand that fills the gaps first\n  float hgt, hgt2;\n  vec3 pf = pebbles(FP.xz, 1.0, hgt);\n  vec3 pc = pebbles(FP.xz.yx*vec2(-1.0,1.0) + 5.3, 1.7, hgt2);\n  float coarse = smoothstep(0.45, 0.62, fbm2(FP.xz*0.21 + 40.0));\n  vec3 alb = mix(pf, pc, coarse); hgt = mix(hgt, hgt2, coarse);\n  float zone = fbm2(FP.xz*0.16 + 3.0) + 0.10*(vnoise(FP.xz*2.5)-0.5);\n  float sandM = smoothstep(hgt + 0.02, hgt + 0.16, (zone - 0.46)*1.6);\n  float marks = 0.5 + 0.5*sin(dot(FP.xz, vec2(0.93, 0.37))*16.0 + 3.0*vnoise(FP.xz*0.8));\n  vec3 sand = vec3(0.60, 0.55, 0.44) * (0.82 + 0.22*vnoise(FP.xz*40.0) + 0.10*marks);\n  sand = sand*sand*1.4; // to linear-ish, matching the texture\n  alb = mix(alb, sand, sandM); hgt = mix(hgt, 0.42 + 0.05*marks, sandM);\n  alb = mix(vec3(dot(alb,vec3(0.3,0.55,0.15))), alb, 0.8) * vec3(1.10, 1.0, 0.86);\n  // large-scale variation: sun-bleached patches, darker weedy hollows, a hint of olive film\n  float big = vnoise(FP.xz*0.45) * 0.65 + vnoise(FP.xz*1.3+3.1) * 0.35;\n  float weed = smoothstep(0.55, 0.85, vnoise(FP.xz*0.32 + 11.0));\n  alb *= mix(0.62, 1.22, big);\n  alb = mix(alb, alb*vec3(0.55, 0.62, 0.40), weed*0.7); alb = mix(vec3(0.30,0.29,0.27), pow(alb, vec3(1.2)), 0.72) * 0.6;\n\n  vec3 sunT = refract(-uSun, vec3(0,1,0), 1.0/IOR);\n  float Ts = 1.0 - fresnel(uSun.y, IOR);\n  float depthHere = max(P.y - FP.y, 0.0);\n  // relief: nudge caustic lookup by pseudo height along the sun path; darken gaps a little\n  vec2 cuv = (FP.xz - uCausShift + sunT.xz/(-sunT.y)*(hgt-0.35)*0.05)/uL;\n  vec3 caus = texture(uCaus, cuv, 1.0).rgb;\n  // touch ripples focus light too: first-order lensing from the local curvature where the sun ray entered\n  vec2 S = FP.xz - sunT.xz*depthHere/(-sunT.y);\n  float lap = texture(uRip, (S - uRipCenter)/uRipSize + 0.5).a;\n  caus *= clamp(1.0/(1.0 + 0.12*depthHere*lap), 0.45, 3.0);\n  float ao = mix(0.55, 1.0, smoothstep(0.08, 0.42, hgt));\n  if (uCaustic != 1.0) caus = max(vec3(0.), mix(vec3(1.), caus, uCaustic));\n  vec3 SIG_T = (SIG_A + SIG_S) * uDensity * mix(vec3(1.),vec3(2.0,0.82,0.54),uTint);\n  vec3 Esun = SUN * Ts * exp(-SIG_T*depthHere/(-sunT.y)) * caus * (-sunT.y) * mix(0.75, 1.0, ao);\n  vec3 skyIrr = vec3(0.62, 0.70, 0.78) * PI * 0.22;\n  skyIrr *= mix(vec3(1.0),vec3(0.016,0.037,0.082),uNight);\n  vec3 Esky = skyIrr * exp(-(SIG_A + 0.4*SIG_S)*depthHere*1.25) * ao;\n  vec3 Lfloor = alb/PI * (Esun + Esky);\n\n  vec3 Tv = exp(-SIG_T*s);\n  float cosS = dot(sunT, -tr);\n  float g = 0.8; float ph = (1.0-g*g)/(4.0*PI*pow(1.0+g*g-2.0*g*cosS, 1.5));\n  vec3 Lmid = SUN*Ts*exp(-SIG_T*depthHere*0.5/(-sunT.y))*(ph+0.02) + skyIrr*exp(-SIG_A*depthHere*0.6)/(4.0*PI);\n  vec3 Lin = SIG_S/SIG_T * Lmid * (1.0 - Tv) * 3.2;\n  vec3 under = Lfloor*Tv + Lin;\n  // suspended specks at three depths: tiny sunlit particles that give the water column volume\n  for (int k=0;k<3;k++){\n    float dz = 0.22 + 0.38*float(k);\n    float tt = dz / max(-tr.y, 0.05);\n    vec2 q = (P.xz + tr.xz*tt)*48.0 + vec2(uTime*(0.05+0.03*float(k)), uTime*0.02) + float(k)*17.0;\n    vec2 id = floor(q), f = fract(q) - 0.5;\n    float r = hash12(id + float(k)*13.1);\n    vec2 of = vec2(hash12(id+3.1), hash12(id+7.7)) - 0.5;\n    float fw = fwidth(q.x) + fwidth(q.y);\n    float dot_ = smoothstep(0.10 + fw, 0.0, length(f - of*0.6)) * step(0.988, r) * step(tt, s);\n    float fade = exp(-SIG_T.g*tt*2.0) * smoothstep(1.2, 0.3, fw);\n    under += dot_ * fade * SUN * Ts * 0.022 * mix(vec3(0.9,1.0,0.95), vec3(0.4,0.35,0.3), step(0.992, r));\n  }\n\n  vec3 col = F*refl + (1.0-F)*under + spec;\n\n  // distant haze over the water\n  float haze = 1.0 - exp(-dist*0.004);\n  float muh = max(dot(normalize(vec3(wd.x,0.0,wd.z)), uSun), 0.0);\n  vec3 hazeC = vec3(0.60, 0.71, 0.82) + vec3(1.0,0.86,0.66)*(0.22*pow(muh,6.0)+0.3*pow(muh,64.0));\n  hazeC=mix(hazeC,vec3(0.027,0.053,0.115),uNight);\n  col = mix(col, hazeC*0.95, haze*0.8);\n\n  // sky above horizon\n  vec3 skyc = sky(rd);\n  float mu = dot(rd, uSun);\n  skyc += (1.0-uMoon)*SUN*18.0*smoothstep(0.99996, 0.999985, mu);\n  float hz = smoothstep(-0.0005, 0.0015, rd.y);\n  col = mix(col, skyc, hz);\n\n  o = vec4(max(col, 0.0), 1.0);\n}\n";
 
   // src/shaders/post/bright.frag?raw
   var bright_default = "uniform sampler2D uSrc; uniform float uThr;\nvoid main(){\n  vec2 px = 1.0/vec2(textureSize(uSrc,0));\n  vec3 c = vec3(0);\n  for (int y=-1;y<=2;y++) for (int x=-1;x<=2;x++) c += texture(uSrc, vUv + (vec2(x,y)-0.5)*px*1.0).rgb;\n  c /= 16.0;\n  float l = max(max(c.r,c.g),c.b);\n  float k = max(l - uThr, 0.0) / max(l, 1e-4);\n  o = vec4(min(c*k, vec3(160.0)), 1);\n}\n";
@@ -2024,169 +2114,17 @@ const int HALF_GRID = GRID_SIZE / 2;
     }
   }
 
-  // src/ui/scenePanel.ts
-  var fields = [
-    "density",
-    "elevation",
-    "azimuth",
-    "exposure",
-    "tint",
-    "waves",
-    "speed",
-    "strength",
-    "caustic",
-    "bloom"
-  ];
-  var presets2 = {
-    lagoon: {
-      density: 72,
-      tint: 75,
-      waves: 45,
-      speed: 65,
-      elevation: 62,
-      exposure: 108,
-      caustic: 115
-    },
-    dawn: {
-      density: 125,
-      tint: 8,
-      waves: 62,
-      speed: 70,
-      elevation: 10,
-      azimuth: 16,
-      exposure: 86,
-      bloom: 155
-    },
-    swell: {
-      density: 158,
-      tint: 36,
-      waves: 145,
-      speed: 140,
-      strength: 145,
-      azimuth: -36,
-      elevation: 25,
-      exposure: 91,
-      caustic: 80
-    }
-  };
-  var storageKey = "clearwater.scene.v1";
-  function paint(input, unit = "%") {
-    const text = input.value + unit;
-    input.setAttribute("aria-valuetext", text);
-    input.style.setProperty(
+  // src/ui/range.ts
+  function label(slider, text) {
+    slider.setAttribute("aria-valuetext", text);
+    slider.previousElementSibling.value = text;
+    slider.style.setProperty(
       "--position",
-      `${100 * (input.valueAsNumber - Number(input.min)) / (Number(input.max) - Number(input.min))}%`
+      `${100 * (slider.valueAsNumber - Number(slider.min)) / (Number(slider.max) - Number(slider.min))}%`
     );
-    input.previousElementSibling.value = text;
   }
-  function bindPanel(signal, hideHint, fixed) {
-    const panel = document.querySelector("#scene");
-    const form = panel.querySelector("form");
-    const settings = {};
-    const input = (key) => form.elements.namedItem(key);
-    function read() {
-      for (const key of fields) {
-        const slider = input(key);
-        settings[key] = slider.valueAsNumber;
-        paint(slider, key === "azimuth" || key === "elevation" ? "\xB0" : "%");
-      }
-      return {
-        ...sceneState(settings),
-        tint: settings.tint / 100,
-        waves: settings.waves / 100,
-        speed: settings.speed / 100,
-        strength: settings.strength / 100,
-        caustic: settings.caustic / 100,
-        bloom: settings.bloom / 100
-      };
-    }
-    let state = read();
-    function update() {
-      state = read();
-      if (!fixed) {
-        try {
-          localStorage.setItem(storageKey, JSON.stringify(settings));
-        } catch {
-        }
-      }
-    }
-    function apply(values) {
-      for (const key of fields)
-        input(key).value = String(values[key] ?? input(key).defaultValue);
-      update();
-    }
-    function restore(text) {
-      const data = JSON.parse(text);
-      for (const key of fields) {
-        const value = data[key], slider = input(key);
-        if (!Number.isInteger(value) || value < Number(slider.min) || value > Number(slider.max))
-          throw Error("Invalid scene");
-      }
-      apply(data);
-    }
-    if (!fixed) {
-      try {
-        const saved = localStorage.getItem(storageKey);
-        if (saved) restore(saved);
-      } catch {
-      }
-    }
-    form.addEventListener("input", update, { signal });
-    form.addEventListener(
-      "reset",
-      (e) => {
-        e.preventDefault();
-        apply({});
-      },
-      { signal }
-    );
-    for (const button of form.querySelectorAll(
-      "[data-preset]"
-    ))
-      button.addEventListener(
-        "click",
-        () => apply(presets2[button.dataset.preset]),
-        { signal }
-      );
-    const tabs = form.querySelectorAll("[aria-controls]");
-    for (const button of tabs)
-      button.addEventListener(
-        "click",
-        () => {
-          for (const tab of tabs) {
-            tab.setAttribute("aria-pressed", String(tab === button));
-            document.getElementById(tab.getAttribute("aria-controls")).hidden = tab !== button;
-          }
-        },
-        { signal }
-      );
-    panel.addEventListener(
-      "toggle",
-      () => {
-        if (panel.open) hideHint();
-      },
-      { signal }
-    );
-    window.addEventListener(
-      "keydown",
-      (e) => {
-        if (e.key === "Escape" && panel.open) {
-          panel.open = false;
-          panel.querySelector("summary").focus();
-        }
-        if (e.key === "h" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat)
-          document.body.classList.toggle("clean");
-      },
-      { signal }
-    );
-    return {
-      panel,
-      restore,
-      serialize: () => JSON.stringify(settings, null, 2),
-      get state() {
-        return state;
-      }
-    };
+  function paint(input, unit = "%") {
+    label(input, input.value + unit);
   }
 
   // src/ui/actions.ts
@@ -2286,6 +2224,265 @@ const int HALF_GRID = GRID_SIZE / 2;
     };
   }
 
+  // src/lighting/daylight.ts
+  var DAY = 1440;
+  function clockLabel(minutes) {
+    const value = Math.floor(minutes) % DAY;
+    return [Math.floor(value / 60), value % 60].map((v) => String(v).padStart(2, "0")).join(":");
+  }
+  function daylight(minutes) {
+    const phase = minutes * Math.PI / 720;
+    const height = -Math.cos(phase);
+    const moon = height < 0;
+    const twilight = Math.min(1, Math.max(0, (0.08 - height) / 0.38));
+    const night = twilight * twilight * (3 - 2 * twilight);
+    const elevation = Math.asin(Math.abs(height) * (moon ? 0.46 : 0.92));
+    const yaw = Math.sin(phase) * (moon ? 1.15 : -1.15);
+    const power = Math.min(1, Math.abs(height) * 6);
+    return { SUNV: direction(yaw, elevation), moon, night, power };
+  }
+
+  // src/ui/sky.ts
+  var defaults = {
+    clock: false,
+    auto: false,
+    minutes: 720,
+    duration: 120,
+    clouds: 0
+  };
+  function validateSky(value = defaults) {
+    const within = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+    if (typeof value.clock !== "boolean" || typeof value.auto !== "boolean" || !within(value.minutes, 0, 1439) || !within(value.duration, 30, 600) || !within(value.clouds, 0, 100))
+      throw Error("Invalid sky");
+    return value;
+  }
+  function bindSky(form, signal) {
+    const field = (id) => form.querySelector("#" + id);
+    const clock = field("clockMode"), auto = field("autoCycle"), time = field("minutes"), duration = field("duration"), clouds = field("clouds");
+    let minute = 720;
+    function refresh() {
+      field("elevation").disabled = field("azimuth").disabled = clock.checked;
+      duration.disabled = !auto.checked;
+      label(time, clockLabel(minute));
+      label(duration, duration.value + " s");
+      label(clouds, clouds.value + "%");
+    }
+    function apply(values = defaults) {
+      clock.checked = values.clock;
+      auto.checked = values.auto && values.clock;
+      minute = values.minutes;
+      time.valueAsNumber = minute;
+      duration.valueAsNumber = values.duration;
+      clouds.valueAsNumber = values.clouds;
+      refresh();
+    }
+    function settings() {
+      return {
+        clock: clock.checked,
+        auto: auto.checked,
+        minutes: Math.floor(minute),
+        duration: duration.valueAsNumber,
+        clouds: clouds.valueAsNumber
+      };
+    }
+    form.addEventListener(
+      "input",
+      (e) => {
+        if (e.target === time) {
+          clock.checked = true;
+          minute = time.valueAsNumber;
+        }
+        if (e.target === auto && auto.checked) clock.checked = true;
+        if (!clock.checked) auto.checked = false;
+        refresh();
+      },
+      { signal }
+    );
+    for (const button of form.querySelectorAll("[data-hour]"))
+      button.addEventListener(
+        "click",
+        () => {
+          time.valueAsNumber = Number(button.dataset.hour) * 60;
+          time.dispatchEvent(new Event("input", { bubbles: true }));
+          form.dispatchEvent(new Event("looksky", { bubbles: true }));
+        },
+        { signal }
+      );
+    function sample(dt) {
+      if (auto.checked) {
+        minute = (minute + dt * DAY / duration.valueAsNumber) % DAY;
+        if (Math.floor(minute) !== time.valueAsNumber) {
+          time.valueAsNumber = Math.floor(minute);
+          label(time, clockLabel(minute));
+        }
+      }
+      return clock.checked ? daylight(minute) : null;
+    }
+    apply();
+    return { settings, apply, sample };
+  }
+
+  // src/ui/scenePanel.ts
+  var fields = [
+    "density",
+    "elevation",
+    "azimuth",
+    "exposure",
+    "tint",
+    "waves",
+    "speed",
+    "strength",
+    "caustic",
+    "bloom"
+  ];
+  var presets2 = {
+    lagoon: {
+      density: 72,
+      tint: 75,
+      waves: 45,
+      speed: 65,
+      elevation: 62,
+      exposure: 108,
+      caustic: 115
+    },
+    dawn: {
+      density: 125,
+      tint: 8,
+      waves: 62,
+      speed: 70,
+      elevation: 10,
+      azimuth: 16,
+      exposure: 86,
+      bloom: 155
+    },
+    swell: {
+      density: 158,
+      tint: 36,
+      waves: 145,
+      speed: 140,
+      strength: 145,
+      azimuth: -36,
+      elevation: 25,
+      exposure: 91,
+      caustic: 80
+    }
+  };
+  var storageKey = "clearwater.scene.v1";
+  function bindPanel(signal, hideHint, fixed) {
+    const panel = document.querySelector("#scene");
+    const form = panel.querySelector("form");
+    const sky = bindSky(form, signal);
+    const settings = {};
+    const snapshot = () => ({ ...settings, sky: sky.settings() });
+    const input = (key) => form.elements.namedItem(key);
+    function read() {
+      for (const key of fields) {
+        const slider = input(key);
+        settings[key] = slider.valueAsNumber;
+        paint(slider, key === "azimuth" || key === "elevation" ? "\xB0" : "%");
+      }
+      return {
+        ...sceneState(settings),
+        clouds: sky.settings().clouds / 100,
+        tint: settings.tint / 100,
+        waves: settings.waves / 100,
+        speed: settings.speed / 100,
+        strength: settings.strength / 100,
+        caustic: settings.caustic / 100,
+        bloom: settings.bloom / 100
+      };
+    }
+    let state = read();
+    function update() {
+      state = read();
+      if (!fixed) {
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(snapshot()));
+        } catch {
+        }
+      }
+    }
+    function apply(values, atmosphere) {
+      sky.apply(atmosphere);
+      for (const key of fields)
+        input(key).value = String(values[key] ?? input(key).defaultValue);
+      update();
+    }
+    function restore(text) {
+      const data = JSON.parse(text);
+      for (const key of fields) {
+        const value = data[key], slider = input(key);
+        if (!Number.isInteger(value) || value < Number(slider.min) || value > Number(slider.max))
+          throw Error("Invalid scene");
+      }
+      apply(data, validateSky(data.sky));
+    }
+    if (!fixed) {
+      try {
+        const saved = localStorage.getItem(storageKey);
+        if (saved) restore(saved);
+      } catch {
+      }
+    }
+    form.addEventListener("input", update, { signal });
+    form.addEventListener(
+      "reset",
+      (e) => {
+        e.preventDefault();
+        apply({});
+      },
+      { signal }
+    );
+    for (const button of form.querySelectorAll(
+      "[data-preset]"
+    ))
+      button.addEventListener(
+        "click",
+        () => apply(presets2[button.dataset.preset]),
+        { signal }
+      );
+    const tabs = form.querySelectorAll("[aria-controls]");
+    for (const button of tabs)
+      button.addEventListener(
+        "click",
+        () => {
+          for (const tab of tabs) {
+            tab.setAttribute("aria-pressed", String(tab === button));
+            document.getElementById(tab.getAttribute("aria-controls")).hidden = tab !== button;
+          }
+        },
+        { signal }
+      );
+    panel.addEventListener(
+      "toggle",
+      () => {
+        if (panel.open) hideHint();
+      },
+      { signal }
+    );
+    window.addEventListener(
+      "keydown",
+      (e) => {
+        if (e.key === "Escape" && panel.open) {
+          panel.open = false;
+          panel.querySelector("summary").focus();
+        }
+        if (e.key === "h" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat)
+          document.body.classList.toggle("clean");
+      },
+      { signal }
+    );
+    return {
+      panel,
+      sky,
+      restore,
+      serialize: () => JSON.stringify(snapshot(), null, 2),
+      get state() {
+        return state;
+      }
+    };
+  }
+
   // src/ui/index.ts
   function mountUI(fixed, debug, query = new URLSearchParams(location.search)) {
     const controller = new AbortController();
@@ -2312,9 +2509,23 @@ const int HALF_GRID = GRID_SIZE / 2;
       { signal: controller.signal }
     );
     const controls = bindPanel(controller.signal, hideHint, fixed);
+    const hour = Number(query.get("hour") ?? NaN);
+    const clouds = Number(query.get("clouds") ?? NaN);
+    if (hour >= 0 && hour < 24 || clouds >= 0 && clouds <= 100) {
+      const sky = controls.sky.settings();
+      if (hour >= 0 && hour < 24) {
+        sky.minutes = Math.floor(hour * 60);
+        sky.clock = true;
+        sky.auto = false;
+      }
+      if (clouds >= 0 && clouds <= 100) sky.clouds = Math.round(clouds);
+      controls.sky.apply(sky);
+      controls.panel.querySelector("form").dispatchEvent(new Event("input"));
+    }
     return {
       capture: bindActions(controls, controller.signal, query),
       panel: controls.panel,
+      daylight: controls.sky.sample,
       setDebug(enabled) {
         debug = enabled;
         statsBox.hidden = !debug;
@@ -2427,7 +2638,14 @@ ${details}` : "");
     const { gl, bindT, target } = device;
     const { surfRT, L: L2 } = ocean;
     const pMain = scope.prog(...shaders.water);
-    return function render(hdrRT, B, t, { SUNV, density, tint, caustic }) {
+    return function render(hdrRT, B, t, {
+      SUNV: manual,
+      density,
+      tint,
+      caustic,
+      clouds
+    }, sky) {
+      const SUNV = sky?.SUNV ?? manual;
       const { w: W, h: H } = hdrRT;
       device.profiler?.pass("Caustics");
       const causShift = caustics.render(SUNV, surfRT.t);
@@ -2440,6 +2658,10 @@ ${details}` : "");
       bindT(2, pebTex);
       bindT(3, ripples.texture);
       const u = pMain.u;
+      gl.uniform1f(u.uNight, sky?.night ?? 0);
+      gl.uniform1f(u.uMoon, sky?.moon ? 1 : 0);
+      gl.uniform1f(u.uPower, sky?.power ?? 1);
+      gl.uniform1f(u.uClouds, clouds);
       gl.uniform1f(u.uDensity, density);
       gl.uniform1f(u.uTint, tint);
       gl.uniform1f(u.uCaustic, caustic);
@@ -2471,6 +2693,16 @@ ${details}` : "");
     const { signal } = app2;
     const ui = app2.own(mountUI(fixed, query.has("debug"), query));
     const cam = { yaw: options.yaw, pitch: options.pitch, vy: 0, vp: 0, h: 1.55 };
+    ui.panel.addEventListener(
+      "looksky",
+      () => {
+        const direction2 = ui.daylight(0).SUNV;
+        cam.yaw = Math.atan2(direction2[0], -direction2[2]);
+        cam.pitch = 0;
+        cam.vy = cam.vp = 0;
+      },
+      { signal }
+    );
     let session;
     function stop() {
       session?.dispose();
@@ -2572,7 +2804,7 @@ ${details}` : "");
             if (drop) drop[3] *= ui.state.strength;
             ripples.step(basis, drop);
             tap = void 0;
-            water(hdr, basis, t, ui.state);
+            water(hdr, basis, t, ui.state, ui.daylight(loop.frameSeconds));
             pipeline.post(
               t,
               ui.state.exposure,
