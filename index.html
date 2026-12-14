@@ -348,6 +348,8 @@ canvas {
   );
 }
 #scene .sections {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
   gap: 0;
   background: #00141955;
   border-radius: 13px;
@@ -472,6 +474,8 @@ body.clean > :not(canvas) {
         Sky</button
       ><button type="button" aria-controls="weather" aria-pressed="false">
         Weather</button
+      ><button type="button" aria-controls="sound" aria-pressed="false">
+        Sound</button
       ><button type="button" aria-controls="display" aria-pressed="false">
         Display
       </button>
@@ -663,6 +667,59 @@ body.clean > :not(canvas) {
         >Lightning flashes<input id="lightning" type="checkbox"
       /></label>
     </section>
+    <section id="sound" hidden>
+      <label class="switch"
+        >Enable sound<input
+          type="checkbox"
+          id="audio-enabled"
+          autocomplete="off"
+      /></label>
+      <div role="status" id="audio-status"></div>
+      <label for="audio-master"
+        >Master volume<output></output
+        ><input
+          id="audio-master"
+          type="range"
+          min="0"
+          max="100"
+          value="35" /></label
+      ><label for="audio-surf"
+        >Waves<output></output
+        ><input
+          id="audio-surf"
+          type="range"
+          min="0"
+          max="100"
+          value="65" /></label
+      ><label for="audio-rain"
+        >Rain<output></output
+        ><input
+          id="audio-rain"
+          type="range"
+          min="0"
+          max="100"
+          value="55" /></label
+      ><label for="audio-wind"
+        >Wind<output></output
+        ><input
+          id="audio-wind"
+          type="range"
+          min="0"
+          max="100"
+          value="50" /></label
+      ><label for="audio-drops"
+        >Water drops<output></output
+        ><input
+          id="audio-drops"
+          type="range"
+          min="0"
+          max="100"
+          value="65" /></label
+      ><label for="audio-thunder"
+        >Thunder<output></output
+        ><input id="audio-thunder" type="range" min="0" max="100" value="55"
+      /></label>
+    </section>
     <section id="display" hidden>
       <label
         >Quality<select id="quality">
@@ -831,6 +888,189 @@ var Clearwater = (() => {
     app: () => app,
     shaders: () => shaders
   });
+
+  // src/simulation/random.ts
+  function mulberry(a) {
+    return () => {
+      a |= 0;
+      a = a + 1831565813 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  // src/audio/soundscape.ts
+  var channels = [
+    "master",
+    "surf",
+    "rain",
+    "wind",
+    "drops",
+    "thunder"
+  ];
+  function soundscape(ctx) {
+    const random = mulberry(73);
+    const noise = ctx.createBuffer(1, ctx.sampleRate * 5, ctx.sampleRate);
+    const data = noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = random() * 2 - 1;
+    function gain(out) {
+      const node = ctx.createGain();
+      node.gain.value = 0;
+      node.connect(out);
+      return node;
+    }
+    const master = gain(ctx.destination);
+    const buses = {
+      master,
+      surf: gain(master),
+      rain: gain(master),
+      wind: gain(master),
+      drops: gain(master),
+      thunder: gain(master)
+    };
+    function filtered(out, type, hz) {
+      const filter = ctx.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.value = hz;
+      filter.connect(out);
+      const src = ctx.createBufferSource();
+      src.buffer = noise;
+      src.connect(filter);
+      return { src, filter };
+    }
+    function loop(out, type, hz) {
+      const level = gain(out);
+      const { src, filter } = filtered(level, type, hz);
+      src.loop = true;
+      src.start(0, random() * 4);
+      return { level: level.gain, hz: filter.frequency };
+    }
+    const surf = loop(buses.surf, "lowpass", 750), rain = loop(buses.rain, "highpass", 1800), wind = loop(buses.wind, "bandpass", 240);
+    function pulse(out, start2, attack, length, volume) {
+      const env = gain(out);
+      env.gain.setValueAtTime(0, start2);
+      env.gain.linearRampToValueAtTime(volume, start2 + attack);
+      env.gain.exponentialRampToValueAtTime(1e-4, start2 + length);
+      return env;
+    }
+    let lastDrop = -1, lit = false, phase = 0, previous = ctx.currentTime;
+    return {
+      mix(values) {
+        for (const key of channels)
+          buses[key].gain.setTargetAtTime(values[key], ctx.currentTime, 0.025);
+      },
+      frame({ waves, speed, gust, rain: amount, flash, drop }) {
+        const now = ctx.currentTime;
+        phase += (now - previous) * speed * 1.35;
+        previous = now;
+        const swell = 0.68 + 0.32 * Math.sin(phase);
+        surf.level.setTargetAtTime(0.48 * waves * swell, now, 0.15);
+        surf.hz.setTargetAtTime(320 + 640 * swell, now, 0.15);
+        rain.level.setTargetAtTime(0.19 * amount, now, 0.15);
+        wind.level.setTargetAtTime(0.52 * gust, now, 0.15);
+        wind.hz.setTargetAtTime(160 + 420 * gust, now, 0.15);
+        if (drop > 0 && now - lastDrop >= 0.085) {
+          lastDrop = now;
+          const tone = ctx.createOscillator();
+          tone.frequency.setValueAtTime(360 + random() * 230, now);
+          tone.frequency.exponentialRampToValueAtTime(1150, now + 0.09);
+          tone.connect(pulse(buses.drops, now, 6e-3, 0.24, 0.14 * drop));
+          tone.start(now);
+          tone.stop(now + 0.25);
+        }
+        if (flash > 0.5 && !lit) {
+          const start2 = now + 1.8;
+          const { src } = filtered(
+            pulse(buses.thunder, start2, 0.23, 4, 2.4),
+            "lowpass",
+            135
+          );
+          src.start(start2, 0, 4);
+        }
+        lit = flash > 0.5;
+      }
+    };
+  }
+
+  // src/ui/range.ts
+  function label(slider, text) {
+    slider.setAttribute("aria-valuetext", text);
+    slider.previousElementSibling.value = text;
+    slider.style.setProperty(
+      "--position",
+      `${100 * (slider.valueAsNumber - Number(slider.min)) / (Number(slider.max) - Number(slider.min))}%`
+    );
+  }
+  function paint(input, unit = "%") {
+    label(input, input.value + unit);
+  }
+
+  // src/ui/sound.ts
+  function bindSound(panel, signal) {
+    const field = (key) => panel.querySelector("#audio-" + key);
+    const toggle = field("enabled");
+    const status = panel.querySelector("#audio-status");
+    let context, engine;
+    function mix() {
+      const values = {};
+      for (const key of channels) {
+        const slider = field(key);
+        paint(slider);
+        values[key] = slider.valueAsNumber / 100;
+      }
+      engine?.mix(values);
+    }
+    function dispose() {
+      engine = void 0;
+      toggle.checked = false;
+      void context?.close();
+      context = void 0;
+    }
+    async function sync() {
+      const active = context;
+      if (!active) return;
+      try {
+        if (document.hidden) await active.suspend();
+        else await active.resume();
+      } catch {
+        if (active === context) fail();
+      }
+    }
+    function fail() {
+      dispose();
+      status.textContent = "Audio unavailable. Check browser permissions.";
+    }
+    toggle.addEventListener(
+      "change",
+      () => {
+        status.textContent = "";
+        if (!toggle.checked) {
+          dispose();
+          return;
+        }
+        try {
+          context = new AudioContext();
+          engine = soundscape(context);
+          mix();
+          void sync();
+        } catch {
+          fail();
+        }
+      },
+      { signal }
+    );
+    document.addEventListener("visibilitychange", sync, { signal });
+    for (const key of channels)
+      field(key).addEventListener("input", mix, { signal });
+    mix();
+    return {
+      dispose,
+      frame(frame) {
+        engine?.frame(frame);
+      }
+    };
+  }
 
   // src/simulation/weather.ts
   var calm = {
@@ -1454,17 +1694,6 @@ ${excerpt}`);
   // src/shaders/caustics/caustics.frag?raw
   var caustics_default2 = "#version 300 es\nprecision highp float;\nin vec2 vSrc; out vec4 o; uniform float uNorm;\nvoid main(){\n  vec2 a = dFdx(vSrc), b = dFdy(vSrc);\n  float area = abs(a.x*b.y - a.y*b.x);\n  float I = min(area*uNorm, 40.0);\n  o = vec4(I);\n}\n";
 
-  // src/simulation/random.ts
-  function mulberry(a) {
-    return () => {
-      a |= 0;
-      a = a + 1831565813 | 0;
-      let t = Math.imul(a ^ a >>> 15, 1 | a);
-      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-      return ((t ^ t >>> 14) >>> 0) / 4294967296;
-    };
-  }
-
   // src/simulation/spectrum.ts
   var N = 256;
   var L = 4.6;
@@ -1747,7 +1976,7 @@ const int HALF_GRID = GRID_SIZE / 2;
   // src/lighting/caustics.ts
   function createCaustics(device, L2, depth, low = false) {
     const G = low ? 128 : 256, C = low ? 512 : 1024;
-    const channels = low ? [1] : [0, 1, 2];
+    const channels2 = low ? [1] : [0, 1, 2];
     const { gl, bindT, target } = device;
     const { rt, prog, buffer, vertexArray, dispose } = resourceScope(device);
     try {
@@ -1768,7 +1997,7 @@ const int HALF_GRID = GRID_SIZE / 2;
           gl.uniform1f(pCaus.u.uNorm, C / L2 * (C / L2));
           gl.uniform2fv(pCaus.u.uShift, causShift);
           gl.bindVertexArray(gridVAO);
-          for (const c of channels) {
+          for (const c of channels2) {
             gl.colorMask(low || c === 0, low || c === 1, low || c === 2, false);
             gl.uniform1f(pCaus.u.uIor, IORS[c]);
             gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0, 9);
@@ -2243,19 +2472,6 @@ const int HALF_GRID = GRID_SIZE / 2;
       dispose();
       throw error;
     }
-  }
-
-  // src/ui/range.ts
-  function label(slider, text) {
-    slider.setAttribute("aria-valuetext", text);
-    slider.previousElementSibling.value = text;
-    slider.style.setProperty(
-      "--position",
-      `${100 * (slider.valueAsNumber - Number(slider.min)) / (Number(slider.max) - Number(slider.min))}%`
-    );
-  }
-  function paint(input, unit = "%") {
-    label(input, input.value + unit);
   }
 
   // src/ui/actions.ts
@@ -2952,6 +3168,7 @@ ${details}` : "");
     const app2 = lifecycle();
     const { signal } = app2;
     const ui = app2.own(mountUI(fixed, query.has("debug"), query));
+    const sound = app2.own(bindSound(ui.panel, signal));
     const cam = { yaw: options.yaw, pitch: options.pitch, vy: 0, vp: 0, h: 1.55 };
     ui.panel.addEventListener(
       "looksky",
@@ -2981,6 +3198,7 @@ ${details}` : "");
       (e) => {
         e.preventDefault();
         stop();
+        sound.dispose();
         ui.hidePanel();
         ui.fail(
           "Graphics context lost. Waiting for recovery\u2026 Reload if this persists."
@@ -3077,6 +3295,14 @@ ${details}` : "");
               if (drop) drop[3] *= 0.24;
             }
             if (drop) drop[3] *= ui.state.strength;
+            sound.frame({
+              gust: weather.gust,
+              rain: weather.rain,
+              flash: weather.flash,
+              waves: ui.state.waves,
+              speed: ui.state.speed,
+              drop: drop ? drop[3] / 0.07 : 0
+            });
             ripples.step(basis, drop, weather.rain, from);
             tap = void 0;
             water(

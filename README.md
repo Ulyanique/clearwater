@@ -113,3 +113,9 @@ Hold **Shift** while dragging, or enable **Scene → Water → Draw ripples on d
 In **Scene → Water**, adjust **Rising bubbles** (0–100%), **Suspended particles** (0–200%) and **Sun shafts** (0–100%). Try `?bubbles=55&particles=140&rays=35`. Reset and older saves use 0%, 100%, 0% respectively, preserving the original suspended specks.
 
 Bubbles are procedural lenses in rising layers, not simulated air volumes. The shaft shader samples the caustics map along the refracted view ray, attenuating sunlight with distance, cloud cover and water density. Both effects run in the water pass with no extra render targets. Each uses 2 layers/samples below 65% render scale, 4 below 85%, otherwise 6. The existing three particle depths remain independent of quality.
+
+### Soundscape
+
+Open **Scene → Sound → Enable sound** to create a Web Audio context. Start at a low master volume. Five independent faders control waves, rain, wind, drops and thunder. Wave height and speed shape the surf, weather drives rain and gusts, and taps or drawn ripples trigger short tones. Thunder follows a lightning pulse by 1.8 seconds; **Weather → Lightning flashes** is off by default, including for Storm.
+
+All sounds use locally generated noise, filters and oscillators. No audio files or requests are needed. The mix is session-only and separate from scene JSON. Hiding the page suspends playback; turning sound off or losing the graphics context releases audio. Changing display quality reuses the existing audio graph.

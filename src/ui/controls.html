@@ -29,6 +29,8 @@
         Sky</button
       ><button type="button" aria-controls="weather" aria-pressed="false">
         Weather</button
+      ><button type="button" aria-controls="sound" aria-pressed="false">
+        Sound</button
       ><button type="button" aria-controls="display" aria-pressed="false">
         Display
       </button>
@@ -218,6 +220,59 @@
         ><input type="range" id="fog" min="0" max="100" value="0" /></label
       ><label class="switch"
         >Lightning flashes<input id="lightning" type="checkbox"
+      /></label>
+    </section>
+    <section id="sound" hidden>
+      <label class="switch"
+        >Enable sound<input
+          type="checkbox"
+          id="audio-enabled"
+          autocomplete="off"
+      /></label>
+      <div role="status" id="audio-status"></div>
+      <label for="audio-master"
+        >Master volume<output></output
+        ><input
+          id="audio-master"
+          type="range"
+          min="0"
+          max="100"
+          value="35" /></label
+      ><label for="audio-surf"
+        >Waves<output></output
+        ><input
+          id="audio-surf"
+          type="range"
+          min="0"
+          max="100"
+          value="65" /></label
+      ><label for="audio-rain"
+        >Rain<output></output
+        ><input
+          id="audio-rain"
+          type="range"
+          min="0"
+          max="100"
+          value="55" /></label
+      ><label for="audio-wind"
+        >Wind<output></output
+        ><input
+          id="audio-wind"
+          type="range"
+          min="0"
+          max="100"
+          value="50" /></label
+      ><label for="audio-drops"
+        >Water drops<output></output
+        ><input
+          id="audio-drops"
+          type="range"
+          min="0"
+          max="100"
+          value="65" /></label
+      ><label for="audio-thunder"
+        >Thunder<output></output
+        ><input id="audio-thunder" type="range" min="0" max="100" value="55"
       /></label>
     </section>
     <section id="display" hidden>

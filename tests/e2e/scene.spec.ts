@@ -180,14 +180,29 @@ test("debug overlay reports live textures even without GPU timers", async ({
 test("changes presets and render scale live and saves a PNG", async ({
   page,
 }) => {
+  await page.addInitScript(() => {
+    let count = 0;
+    window.AudioContext = class extends AudioContext {
+      constructor() {
+        super();
+        document.documentElement.dataset.audio = String(++count);
+      }
+    };
+  });
   await page.goto(url + "?quality=low");
   await page.locator("summary").click();
+  await expect(page.locator("html")).not.toHaveAttribute("data-audio", "1");
+  await page.getByRole("button", { name: "Sound" }).click();
+  await page.locator("#audio-enabled").check();
   await page.getByRole("button", { name: "Lagoon" }).click();
   await expect(page.locator("#density")).toHaveValue("72");
   await page.getByRole("button", { name: "Display" }).click();
   await page.locator("#quality").selectOption("custom");
   await page.locator("#apply").click();
   await expect(page.locator("canvas")).toHaveAttribute("width", "306");
+  await expect(page.locator("html")).toHaveAttribute("data-audio", "1");
+  await expect(page.locator("#audio-enabled")).toBeChecked();
+  await expect(page.locator("#audio-status")).toBeEmpty();
   const saved = page.waitForEvent("download");
   await page.locator("#capture").click();
   expect((await saved).suggestedFilename()).toBe("clearwater.png");

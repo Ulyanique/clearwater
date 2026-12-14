@@ -1,3 +1,4 @@
+import { bindSound } from "../ui/sound";
 import { WeatherMotion } from "../simulation/weather";
 import { qualityPlan } from "../performance/quality";
 import {
@@ -37,6 +38,7 @@ export function start(
   const app = lifecycle();
   const { signal } = app;
   const ui = app.own(mountUI(fixed, query.has("debug"), query));
+  const sound = app.own(bindSound(ui.panel, signal));
   const cam = { yaw: options.yaw, pitch: options.pitch, vy: 0, vp: 0, h: 1.55 };
   ui.panel.addEventListener(
     "looksky",
@@ -66,6 +68,7 @@ export function start(
     (e) => {
       e.preventDefault();
       stop();
+      sound.dispose();
       ui.hidePanel();
       ui.fail(
         "Graphics context lost. Waiting for recovery… Reload if this persists.",
@@ -249,6 +252,14 @@ export function start(
             if (drop) drop[3] *= 0.24;
           }
           if (drop) drop[3] *= ui.state.strength;
+          sound.frame({
+            gust: weather.gust,
+            rain: weather.rain,
+            flash: weather.flash,
+            waves: ui.state.waves,
+            speed: ui.state.speed,
+            drop: drop ? drop[3] / 0.07 : 0,
+          });
           ripples.step(basis, drop, weather.rain, from);
           tap = undefined;
           water(
