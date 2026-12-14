@@ -31,7 +31,7 @@ Everything lives in `index.html`, in sections marked `/* ---- Name ---- */`:
 | --- | --- |
 | Ocean spectrum (FFT), `src/simulation/` | `L` patch size, `DEPTH`, `TARGET_SLOPE` wave steepness |
 | Interactive ripples, `src/simulation/` | `RN`, `RSIZE` simulation grid |
-| Caustics | `G` ray grid, `C` caustics resolution, `IORS` per-channel refraction |
+| Caustics, `src/lighting/` | `G` ray grid, `C` caustics resolution, `IORS` per-channel refraction |
 | Main water shader | Fresnel, absorption, seabed shading (GLSL) |
 | Post / Lens diffraction glare | Bloom, glare, tone curve, grain |
 | Camera & input | `elevation`, `azimuth` sun position, `VFOV` |
@@ -62,7 +62,7 @@ Commit both files. `npm test` checks synchronization before running Vitest.
 - `npm run coverage` measures extracted modules in `src/`, not the inline renderer or shaders.
 - `npm run typecheck` and `npm run lint` check extracted code and tests.
 - `npm run test:e2e` runs keyboard/reset and fixed-frame checks against the standalone file.
-- `npm run test:visual` compares the canvas at 360×540, `?t=5&frames=1&noglare` and `?t=5&frames=3&noglare&tap=180,300`.
+- `npm run test:visual` compares the canvas at 360×540, `?t=5&frames=1&noglare` and `?t=5&frames=3&noglare&tap=180,300`, plus raw caustics (`&view=caus` on the first frame).
   Use Linux x64 with the pinned Chromium and SwiftShader for the reference. On other
   platforms set `CHROMIUM_PATH` to a local Chromium executable; pixels may differ.
   Only regenerate with `npm run test:visual -- --update-snapshots` after reviewing changes.

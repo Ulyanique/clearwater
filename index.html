@@ -112,6 +112,7 @@ var Clearwater = (() => {
     advanceCamera: () => advanceCamera,
     bindInput: () => bindInput,
     cameraBasis: () => cameraBasis,
+    createCaustics: () => createCaustics,
     createDevice: () => createDevice,
     createOcean: () => createOcean,
     createRipples: () => createRipples,
@@ -482,7 +483,20 @@ ${excerpt}`);
       cleanup.push(() => device.gl.deleteTexture(t));
       return t;
     }
-    return { rt, prog, tex, dispose };
+    const { gl } = device;
+    function buffer() {
+      const b = gl.createBuffer();
+      if (!b) throw Error("Cannot allocate buffer");
+      cleanup.push(() => gl.deleteBuffer(b));
+      return b;
+    }
+    function vertexArray() {
+      const vao = gl.createVertexArray();
+      if (!vao) throw Error("Cannot allocate vertex array");
+      cleanup.push(() => gl.deleteVertexArray(vao));
+      return vao;
+    }
+    return { rt, prog, tex, dispose, buffer, vertexArray };
   }
 
   // src/simulation/random.ts
@@ -751,6 +765,130 @@ void main(){
       throw error;
     }
   }
+
+  // src/lighting/causticsGeometry.ts
+  function buildGrid(G2) {
+    const v = new Float32Array((G2 + 1) * (G2 + 1) * 2);
+    let o = 0;
+    for (let j = 0; j <= G2; j++)
+      for (let i = 0; i <= G2; i++) {
+        v[o++] = i / G2;
+        v[o++] = j / G2;
+      }
+    const idx = new Uint32Array(G2 * G2 * 6);
+    o = 0;
+    for (let j = 0; j < G2; j++)
+      for (let i = 0; i < G2; i++) {
+        const a = j * (G2 + 1) + i, b = a + 1, c = a + G2 + 1, d = c + 1;
+        idx[o++] = a;
+        idx[o++] = b;
+        idx[o++] = c;
+        idx[o++] = b;
+        idx[o++] = d;
+        idx[o++] = c;
+      }
+    return { vertices: v, indices: idx };
+  }
+
+  // src/lighting/refraction.ts
+  var IORS = [1.3315, 1.3335, 1.3365];
+  function refractionShift(sun, depth) {
+    const sy = sun[1], sinI = Math.sqrt(Math.max(0, 1 - sy * sy)), sinT = sinI / IORS[1], cosT = Math.sqrt(1 - sinT * sinT);
+    const hd = Math.hypot(sun[0], sun[2]) || 1, tanT = sinT / cosT;
+    return [-sun[0] / hd * depth * tanT, -sun[2] / hd * depth * tanT];
+  }
+
+  // src/lighting/caustics.ts
+  var G = 256;
+  var C = 1024;
+  function createCaustics(device, L2, depth) {
+    const { gl, bindT, target } = device;
+    const { rt, prog, buffer, vertexArray, dispose } = resourceScope(device);
+    try {
+      let render2 = function(sun, surface) {
+        const causShift = refractionShift(sun, depth);
+        target(causRT);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE);
+        try {
+          gl.useProgram(pCaus.p);
+          bindT(0, surface);
+          gl.uniform1i(pCaus.u.uSurf, 0);
+          gl.uniform1f(pCaus.u.uL, L2);
+          gl.uniform1f(pCaus.u.uDepth, depth);
+          gl.uniform3fv(pCaus.u.uSun, sun);
+          gl.uniform1f(pCaus.u.uNorm, C / L2 * (C / L2));
+          gl.uniform2fv(pCaus.u.uShift, causShift);
+          gl.bindVertexArray(gridVAO);
+          for (let c = 0; c < IORS.length; c++) {
+            gl.colorMask(c === 0, c === 1, c === 2, false);
+            gl.uniform1f(pCaus.u.uIor, IORS[c]);
+            gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0, 9);
+          }
+        } finally {
+          gl.colorMask(true, true, true, true);
+          gl.disable(gl.BLEND);
+          gl.bindVertexArray(null);
+        }
+        gl.bindTexture(gl.TEXTURE_2D, causRT.t);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        return causShift;
+      };
+      var render = render2;
+      const causRT = rt(C, C, gl.RGBA16F, {
+        wrap: gl.REPEAT,
+        mip: true,
+        aniso: 8
+      });
+      const gridVAO = vertexArray();
+      const { vertices, indices } = buildGrid(G);
+      const count = indices.length;
+      gl.bindVertexArray(gridVAO);
+      const vb = buffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+      gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      const ib = buffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+      gl.bindVertexArray(null);
+      const pCaus = prog(
+        `#version 300 es
+precision highp float; precision highp sampler2D;
+layout(location=0) in vec2 aUV;
+uniform sampler2D uSurf; uniform float uL, uDepth, uIor; uniform vec3 uSun; uniform vec2 uShift;
+out vec2 vSrc;
+void main(){
+  ivec2 off = ivec2(gl_InstanceID % 3 - 1, gl_InstanceID / 3 - 1);
+  vec4 s = textureLod(uSurf, aUV, 0.0);
+  vec3 n = normalize(vec3(-s.y, 1.0, -s.z));
+  vec3 r = refract(-uSun, n, 1.0/uIor);
+  vec3 P = vec3(aUV.x*uL, s.x, aUV.y*uL);
+  vec3 F = P + r*((-uDepth - s.x)/r.y);
+  vSrc = aUV*uL;
+  vec2 c = (F.xz - uShift)/uL + vec2(off);
+  gl_Position = vec4(c*2.0-1.0, 0.0, 1.0);
+}`,
+        `#version 300 es
+precision highp float;
+in vec2 vSrc; out vec4 o; uniform float uNorm;
+void main(){
+  vec2 a = dFdx(vSrc), b = dFdy(vSrc);
+  float area = abs(a.x*b.y - a.y*b.x);
+  float I = min(area*uNorm, 40.0);
+  o = vec4(I);
+}`,
+        "caustics"
+      );
+      return { texture: causRT.t, render: render2, dispose };
+    } catch (error) {
+      dispose();
+      throw error;
+    }
+  }
   return __toCommonJS(index_exports);
 })();
 // END modules
@@ -786,63 +924,7 @@ const {surfRT, runFFT, L} = ocean;
 const ripples = Clearwater.createRipples(device, VS, HEAD, fullscreen);
 
 /* ---------------- Caustics ---------------- */
-const G = 256, C = 1024;
-const causRT = rt(C,C,gl.RGBA16F,{wrap:gl.REPEAT, mip:true, aniso:8});
-const gridVAO = gl.createVertexArray(); gl.bindVertexArray(gridVAO);
-{
-  const v = new Float32Array((G+1)*(G+1)*2); let o=0;
-  for (let j=0;j<=G;j++) for (let i=0;i<=G;i++){ v[o++]=i/G; v[o++]=j/G; }
-  const idx = new Uint32Array(G*G*6); o=0;
-  for (let j=0;j<G;j++) for (let i=0;i<G;i++){ const a=j*(G+1)+i, b=a+1, c=a+G+1, d=c+1; idx[o++]=a; idx[o++]=b; idx[o++]=c; idx[o++]=b; idx[o++]=d; idx[o++]=c; }
-  const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
-  const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
-}
-gl.bindVertexArray(null);
-const pCaus = prog(`#version 300 es
-precision highp float; precision highp sampler2D;
-layout(location=0) in vec2 aUV;
-uniform sampler2D uSurf; uniform float uL, uDepth, uIor; uniform vec3 uSun; uniform vec2 uShift;
-out vec2 vSrc;
-void main(){
-  ivec2 off = ivec2(gl_InstanceID % 3 - 1, gl_InstanceID / 3 - 1);
-  vec4 s = textureLod(uSurf, aUV, 0.0);
-  vec3 n = normalize(vec3(-s.y, 1.0, -s.z));
-  vec3 r = refract(-uSun, n, 1.0/uIor);
-  vec3 P = vec3(aUV.x*uL, s.x, aUV.y*uL);
-  vec3 F = P + r*((-uDepth - s.x)/r.y);
-  vSrc = aUV*uL;
-  vec2 c = (F.xz - uShift)/uL + vec2(off);
-  gl_Position = vec4(c*2.0-1.0, 0.0, 1.0);
-}`, `#version 300 es
-precision highp float;
-in vec2 vSrc; out vec4 o; uniform float uNorm;
-void main(){
-  vec2 a = dFdx(vSrc), b = dFdy(vSrc);
-  float area = abs(a.x*b.y - a.y*b.x);
-  float I = min(area*uNorm, 40.0);
-  o = vec4(I);
-}`, 'caustics');
-
-const IORS = [1.3315, 1.3335, 1.3365];
-let causShift = [0,0];
-function renderCaustics(sun){
-  target(causRT); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT);
-  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
-  gl.useProgram(pCaus.p); bindT(0, surfRT.t); gl.uniform1i(pCaus.u.uSurf,0);
-  gl.uniform1f(pCaus.u.uL, L); gl.uniform1f(pCaus.u.uDepth, DEPTH); gl.uniform3fv(pCaus.u.uSun, sun);
-  gl.uniform1f(pCaus.u.uNorm, (C/L)*(C/L));
-  // flat-surface refraction shift (green) keeps the pattern registered; per-channel residual = dispersion fringes
-  const sy = sun[1], sinI = Math.sqrt(1-sy*sy), sinT = sinI/IORS[1], cosT = Math.sqrt(1-sinT*sinT);
-  const hd = Math.hypot(sun[0],sun[2]) || 1, tanT = sinT/cosT;
-  causShift = [-sun[0]/hd*DEPTH*tanT, -sun[2]/hd*DEPTH*tanT];
-  gl.uniform2fv(pCaus.u.uShift, causShift);
-  gl.bindVertexArray(gridVAO);
-  const masks = [[1,0,0,0],[0,1,0,0],[0,0,1,0]];
-  for (let c=0;c<3;c++){ gl.colorMask(...masks[c]); gl.uniform1f(pCaus.u.uIor, IORS[c]); gl.drawElementsInstanced(gl.TRIANGLES, G*G*6, gl.UNSIGNED_INT, 0, 9); }
-  gl.colorMask(true,true,true,true); gl.disable(gl.BLEND);
-  gl.bindTexture(gl.TEXTURE_2D, causRT.t); gl.generateMipmap(gl.TEXTURE_2D);
-}
+const caustics = Clearwater.createCaustics(device, L, DEPTH);
 
 /* ---------------- Pebbles ---------------- */
 const pebTex = tex(1024, 1024, gl.SRGB8_ALPHA8, { wrap:gl.REPEAT, mip:true, aniso:16 });
@@ -1311,7 +1393,7 @@ function post(t){
   gl.useProgram(pBlur.p);
   for (let i=0;i<2;i++){ target(b2t); bindT(0,b2.t); gl.uniform2f(pBlur.u.uDir,1.5,0); fullscreen(); target(b2); bindT(0,b2t.t); gl.uniform2f(pBlur.u.uDir,0,1.5); fullscreen(); }
   // final
-  if (Q.get('view')==='caus'){ target(null); gl.useProgram(pCopy.p); bindT(0,causRT.t); gl.uniform1i(pCopy.u.uSrc,0); gl.uniform1f(pCopy.u.uK,0.25); fullscreen(); return; }
+  if (Q.get('view')==='caus'){ target(null); gl.useProgram(pCopy.p); bindT(0,caustics.texture); gl.uniform1i(pCopy.u.uSrc,0); gl.uniform1f(pCopy.u.uK,0.25); fullscreen(); return; }
   target(null); gl.useProgram(pFinal.p);
   bindT(0,hdrRT.t); bindT(1,streakRT.t); bindT(2,b1.t); bindT(3,b2.t);
   gl.uniform1i(pFinal.u.uHdr,0); gl.uniform1i(pFinal.u.uStreak,1); gl.uniform1i(pFinal.u.uB1,2); gl.uniform1i(pFinal.u.uB2,3);
@@ -1349,7 +1431,7 @@ scene.hidden = FIXED_T !== null;
 const cam = { yaw: options.yaw, pitch: options.pitch, vy:0, vp:0, h:1.55 };
 let lastTap = null;
 const input = bindInput(canvas, cam, (x,y) => { lastTap = [x,y]; }, hideHint);
-window.addEventListener('pagehide', e => { if (!e.persisted) { loop.pause(); input.dispose(); ripples.dispose(); ocean.dispose(); } });
+window.addEventListener('pagehide', e => { if (!e.persisted) { loop.pause(); input.dispose(); caustics.dispose(); ripples.dispose(); ocean.dispose(); } });
 const $hint = document.getElementById('hint');
 let hintT = setTimeout(hideHint, 6000);
 function hideHint(){ clearTimeout(hintT); $hint.classList.add('off'); }
@@ -1396,10 +1478,10 @@ function frame(elapsed, dt){
   ripples.step(B, lastTap ? tapToDrop(lastTap[0], lastTap[1], B) : null);
   lastTap = null;
 
-  renderCaustics(SUNV);
+  const causShift = caustics.render(SUNV, surfRT.t);
 
   target(hdrRT); gl.disable(gl.BLEND); gl.useProgram(pMain.p);
-  bindT(0,surfRT.t); bindT(1,causRT.t); bindT(2,pebTex); bindT(3,ripples.texture);
+  bindT(0,surfRT.t); bindT(1,caustics.texture); bindT(2,pebTex); bindT(3,ripples.texture);
   const u = pMain.u;
   gl.uniform1f(u.uDensity, density);
   gl.uniform1i(u.uSurf,0); gl.uniform1i(u.uCaus,1); gl.uniform1i(u.uPeb,2); gl.uniform1i(u.uRip,3);

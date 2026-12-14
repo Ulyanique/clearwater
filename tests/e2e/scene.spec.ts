@@ -36,3 +36,12 @@ test("reference: active ripple after tap", async ({ page }) => {
     timeout: 30000,
   });
 });
+test("reference: raw caustics", async ({ page }) => {
+  await page.goto(url + "?t=5&frames=1&noglare&view=caus");
+  await page.waitForFunction("window.__frames === 1");
+  expect(await page.evaluate("gl.getError()")).toBe(0);
+  await expect(page.locator("canvas")).toHaveScreenshot("caustics.png", {
+    maxDiffPixels: 50,
+    timeout: 30000,
+  });
+});

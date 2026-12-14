@@ -7,3 +7,4 @@ export { createDevice } from "./webgl/context";
 export { createOcean } from "./simulation/ocean";
 export { mulberry } from "./simulation/random";
 export { createRipples } from "./simulation/ripples";
+export { createCaustics } from "./lighting/caustics";

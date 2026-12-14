@@ -1,8 +1,24 @@
+import { createCaustics } from "../../src";
 import { expect, it, vi } from "vitest";
 import { createRipples, createOcean, createDevice } from "../../src";
 function mock() {
   const gl = {
     RGBA32F: 32,
+    createVertexArray: vi.fn().mockReturnValue({}),
+    createBuffer: vi.fn().mockReturnValue({}),
+    deleteBuffer: vi.fn(),
+    deleteVertexArray: vi.fn(),
+    bindVertexArray: vi.fn(),
+    bindBuffer: vi.fn(),
+    bufferData: vi.fn(),
+    enableVertexAttribArray: vi.fn(),
+    vertexAttribPointer: vi.fn(),
+    enable: vi.fn(),
+    blendFunc: vi.fn(),
+    uniform3fv: vi.fn(),
+    uniform2fv: vi.fn(),
+    colorMask: vi.fn(),
+    drawElementsInstanced: vi.fn(),
     clearColor: vi.fn(),
     clear: vi.fn(),
     uniform2f: vi.fn(),
@@ -192,3 +208,39 @@ it("rolls back ripple targets when initialization fails", () => {
   expect(() => createRipples(open(), "", "", vi.fn())).toThrow(/ripple/);
   expect(gl.deleteTexture).toHaveBeenCalledTimes(2);
 });
+it("renders additive RGB dispersion and restores state even on draw failure", () => {
+  const { gl, open } = mock();
+  const pass = createCaustics(open(), 4.6, 1.6);
+  pass.render([0, 1, 0], {});
+  expect(gl.colorMask.mock.calls).toEqual([
+    [true, false, false, false],
+    [false, true, false, false],
+    [false, false, true, false],
+    [true, true, true, true],
+  ]);
+  expect(gl.uniform1f.mock.calls.slice(-3).map((c) => c[1])).toEqual([
+    1.3315, 1.3335, 1.3365,
+  ]);
+  expect(gl.drawElementsInstanced).toHaveBeenCalledTimes(3);
+  expect(gl.drawElementsInstanced.mock.calls[0][4]).toBe(9);
+  gl.drawElementsInstanced.mockImplementationOnce(() => {
+    throw Error("draw");
+  });
+  expect(() => pass.render([0, 1, 0], {})).toThrow("draw");
+  expect(gl.colorMask).toHaveBeenLastCalledWith(true, true, true, true);
+  expect(gl.bindVertexArray).toHaveBeenLastCalledWith(null);
+  expect(gl.disable).toHaveBeenCalledTimes(2);
+  pass.dispose();
+  expect(gl.deleteBuffer).toHaveBeenCalledTimes(2);
+  expect(gl.deleteVertexArray).toHaveBeenCalledOnce();
+});
+it.each(["createBuffer", "createVertexArray"] as const)(
+  "releases caustics target after %s failure",
+  (key) => {
+    const { gl, open } = mock();
+    gl[key].mockReturnValueOnce(null);
+    expect(() => createCaustics(open(), 4.6, 1.6)).toThrow(/allocate/);
+    expect(gl.deleteFramebuffer).toHaveBeenCalledOnce();
+    expect(gl.deleteTexture).toHaveBeenCalledOnce();
+  },
+);

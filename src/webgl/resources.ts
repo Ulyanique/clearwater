@@ -20,5 +20,18 @@ export function resourceScope(device: ReturnType<typeof createDevice>) {
     cleanup.push(() => device.gl.deleteTexture(t));
     return t;
   }
-  return { rt, prog, tex, dispose };
+  const { gl } = device;
+  function buffer() {
+    const b = gl.createBuffer();
+    if (!b) throw Error("Cannot allocate buffer");
+    cleanup.push(() => gl.deleteBuffer(b));
+    return b;
+  }
+  function vertexArray() {
+    const vao = gl.createVertexArray();
+    if (!vao) throw Error("Cannot allocate vertex array");
+    cleanup.push(() => gl.deleteVertexArray(vao));
+    return vao;
+  }
+  return { rt, prog, tex, dispose, buffer, vertexArray };
 }
