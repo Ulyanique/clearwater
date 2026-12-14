@@ -65,11 +65,12 @@ it("honors fixed frame limits and a URL tap", () => {
   const app = start(
     canvas,
     "bed",
-    new URLSearchParams("noglare&t=0&frames=1&tap=512,384"),
+    new URLSearchParams("noglare&debug&t=0&frames=1&tap=512,384"),
   );
   image.dispatchEvent(new Event("load"));
   tick(1);
   expect(window.__frames).toBe(1);
+  expect(document.getElementById("dbg")?.textContent).toContain("Fixed time");
   expect(app.pending).toBeNull();
   expect(gl.uniform4f.mock.calls[0][4]).toBe(0.07);
   app.dispose();
@@ -145,4 +146,17 @@ it("releases every context generation and ignores stale image events", () => {
   expect(gl.deleteProgram.mock.calls.length).toBe(
     gl.createProgram.mock.calls.length,
   );
+});
+it("locks low resolution and skips diffraction kernels even with float support", () => {
+  const { context, gl } = mock();
+  canvas.getContext = context;
+  const app = start(canvas, "bed", new URLSearchParams("quality=low"));
+  image.dispatchEvent(new Event("load"));
+  tick(1);
+  expect(canvas.width).toBe(innerWidth / 2);
+  expect(gl.drawElementsInstanced).toHaveBeenCalledOnce();
+  expect(gl.drawElementsInstanced.mock.calls[0][1]).toBe(128 * 128 * 6);
+  expect(gl.colorMask).toHaveBeenCalledWith(true, true, true, false);
+  expect(gl.texSubImage2D).toHaveBeenCalledTimes(2);
+  app.dispose();
 });

@@ -17,7 +17,7 @@ export function resourceScope(device: ReturnType<typeof createDevice>) {
   }
   function tex(...args: Parameters<typeof device.tex>) {
     const t = device.tex(...args);
-    cleanup.push(() => device.gl.deleteTexture(t));
+    cleanup.push(() => device.freeTexture(t));
     return t;
   }
   const { gl } = device;

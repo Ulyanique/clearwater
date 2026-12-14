@@ -30,8 +30,10 @@ export function createWaterPass(
     { SUNV, density }: ReturnType<typeof sceneState>,
   ) {
     const { w: W, h: H } = hdrRT;
+    device.profiler?.pass("Caustics");
     const causShift = caustics.render(SUNV, surfRT.t);
 
+    device.profiler?.pass("Water");
     target(hdrRT);
     gl.disable(gl.BLEND);
     gl.useProgram(pMain.p);

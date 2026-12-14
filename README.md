@@ -16,7 +16,10 @@ Needs WebGL2 with float render targets (`EXT_color_buffer_float`). Resolution ad
 
 | URL option | Effect |
 | --- | --- |
-| `?debug` | Frame rate, resolution, quality level |
+| `?debug` | Frame timing, resolution, live texture storage estimate and GPU pass timings |
+| `?quality=low` | 50% render scale, 128² single-pass caustics grid, 512² caustics texture, no diffraction glare |
+| `?quality=medium` / `high` / `ultra` | Lock render scale to 72% / 90% / 100% respectively |
+| `?quality=custom&scale=0.8` | Lock render scale to a value from 0.42 to 1; combine with `&noglare` if desired |
 | `?noglare` | Disable lens-diffraction glare |
 | `?view=nopost` | Preview without post effects |
 | `?view=glare` | Isolate diffraction glare on supported devices |
@@ -24,6 +27,12 @@ Needs WebGL2 with float render targets (`EXT_color_buffer_float`). Resolution ad
 | `?t=5&frames=8` | Render 8 frames before stopping (positive integer, default 4) |
 | `?yaw=0.5&pitch=-0.4` | Initial camera direction, radians |
 | `?view=caus` | Show the raw caustics texture |
+
+## Profiling
+
+Use `?debug&quality=low` for a lower-cost preview. Without a quality override the default is adaptive resolution (`?t` snapshots use full resolution). Scales apply after the device pixel ratio is capped at 2. Low uses the green refractive index for all channels, trading chromatic fringes and fine caustic detail for less GPU work. Other profiles retain RGB dispersion.
+
+`?debug` samples GPU passes every seventh frame when `EXT_disjoint_timer_query_webgl2` is available and the previous batch has finished. Rows show the last completed sample per pass, not a frame total. A dash means no result yet (idle, disabled, pending or disjoint). Short frozen captures may stop before any timings arrive. Live FPS uses elapsed wall time, not the simulation's capped timestep. The texture estimate includes mip levels but excludes buffers, canvas and driver overhead. No timer queries are issued outside debug mode.
 
 ## Code map
 

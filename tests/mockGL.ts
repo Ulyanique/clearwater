@@ -35,7 +35,11 @@ export function mock() {
     ACTIVE_UNIFORMS: 2,
     FRAMEBUFFER_COMPLETE: 3,
     TEXTURE0: 10,
-    getExtension: vi.fn().mockReturnValue({}),
+    getExtension: vi
+      .fn()
+      .mockImplementation((name: string) =>
+        name === "EXT_disjoint_timer_query_webgl2" ? null : {},
+      ),
     createProgram: vi.fn(() => ({})),
     createShader: vi.fn(() => ({})),
     shaderSource: vi.fn(),

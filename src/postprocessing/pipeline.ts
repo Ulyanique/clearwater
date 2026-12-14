@@ -26,12 +26,13 @@ export function createPost(
     const pBlur = prog(...shaders.blur);
     const pCopy = prog(...shaders.copy);
     const pFinal = prog(...shaders.final);
+    const bloom = view !== "glare" && view !== "nopost" && view !== "caus";
     const glare =
-      enableGlare && device.extF32
+      enableGlare && device.extF32 && (bloom || view === "glare")
         ? createGlare(device, prog, fullscreen)
         : undefined;
     function resize(w: number, h: number) {
-      const next = allocate(device, w, h, glare);
+      const next = allocate(device, w, h, glare, bloom);
       buffers?.dispose();
       buffers = next;
       tick = 0;
@@ -46,41 +47,49 @@ export function createPost(
       if (!buffers) throw Error("Resize postprocessing before rendering");
       const { hdrRT, qA, qB, b1, b2, b2t, streakRT, renderGlare } = buffers;
       gl.disable(gl.BLEND);
-      gl.useProgram(pBright.p);
-      bindT(0, hdrRT.t);
-      gl.uniform1i(pBright.u.uSrc, 0);
-      target(qA);
-      gl.uniform1f(pBright.u.uThr, 2.5);
-      fullscreen();
-      if (renderGlare && tick++ % every === 0) renderGlare();
-      // bloom
-      gl.useProgram(pBlur.p);
-      gl.uniform1i(pBlur.u.uSrc, 0);
-      target(qB);
-      bindT(0, qA.t);
-      gl.uniform2f(pBlur.u.uDir, 1, 0);
-      fullscreen();
-      target(b1);
-      bindT(0, qB.t);
-      gl.uniform2f(pBlur.u.uDir, 0, 1);
-      fullscreen();
-      gl.useProgram(pCopy.p);
-      target(b2);
-      bindT(0, b1.t);
-      gl.uniform1i(pCopy.u.uSrc, 0);
-      gl.uniform1f(pCopy.u.uK, 1.0);
-      fullscreen();
-      gl.useProgram(pBlur.p);
-      for (let i = 0; i < 2; i++) {
-        target(b2t);
-        bindT(0, b2.t);
-        gl.uniform2f(pBlur.u.uDir, 1.5, 0);
-        fullscreen();
-        target(b2);
-        bindT(0, b2t.t);
-        gl.uniform2f(pBlur.u.uDir, 0, 1.5);
-        fullscreen();
+      if (renderGlare && tick++ % every === 0) {
+        device.profiler?.pass("Glare");
+        renderGlare();
       }
+      if (bloom) {
+        device.profiler?.pass("Bloom");
+        gl.useProgram(pBright.p);
+        bindT(0, hdrRT.t);
+        gl.uniform1i(pBright.u.uSrc, 0);
+        target(qA);
+        gl.uniform1f(pBright.u.uThr, 2.5);
+        fullscreen();
+
+        // bloom
+        gl.useProgram(pBlur.p);
+        gl.uniform1i(pBlur.u.uSrc, 0);
+        target(qB);
+        bindT(0, qA.t);
+        gl.uniform2f(pBlur.u.uDir, 1, 0);
+        fullscreen();
+        target(b1);
+        bindT(0, qB.t);
+        gl.uniform2f(pBlur.u.uDir, 0, 1);
+        fullscreen();
+        gl.useProgram(pCopy.p);
+        target(b2);
+        bindT(0, b1.t);
+        gl.uniform1i(pCopy.u.uSrc, 0);
+        gl.uniform1f(pCopy.u.uK, 1.0);
+        fullscreen();
+        gl.useProgram(pBlur.p);
+        for (let i = 0; i < 2; i++) {
+          target(b2t);
+          bindT(0, b2.t);
+          gl.uniform2f(pBlur.u.uDir, 1.5, 0);
+          fullscreen();
+          target(b2);
+          bindT(0, b2t.t);
+          gl.uniform2f(pBlur.u.uDir, 0, 1.5);
+          fullscreen();
+        }
+      }
+      device.profiler?.pass("Composite");
       // final
       if (view === "caus") {
         target(null);

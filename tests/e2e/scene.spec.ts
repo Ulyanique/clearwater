@@ -162,3 +162,18 @@ test("WebGL restoration retains the scene without navigating", async ({
     ),
   ).toBe(0);
 });
+test("debug overlay reports live textures even without GPU timers", async ({
+  page,
+}) => {
+  await page.goto(url + "?debug&t=5&frames=2&noglare");
+  await page.waitForFunction("window.__frames===2");
+  const panel = page.locator("#dbg");
+  await expect(panel).toContainText("16 textures");
+  await expect(panel).toContainText("MiB");
+  await expect(panel).toContainText("GPU");
+  expect(
+    await page.evaluate(
+      "document.querySelector('canvas').getContext('webgl2').getError()",
+    ),
+  ).toBe(0);
+});

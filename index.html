@@ -89,6 +89,8 @@ canvas:active {
   display: none;
 }
 #dbg {
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
   position: fixed;
   top: calc(58px + env(safe-area-inset-top, 0px));
   left: 10px;
@@ -100,7 +102,7 @@ canvas:active {
   background: rgba(0, 0, 0, 0.35);
   padding: 6px 8px;
   border-radius: 8px;
-  z-index: 8;
+  z-index: 6;
   pointer-events: none;
 }
 #credit {
@@ -408,6 +410,24 @@ var Clearwater = (() => {
     shaders: () => shaders
   });
 
+  // src/performance/quality.ts
+  var presets = /* @__PURE__ */ new Map([
+    ["low", 0.5],
+    ["medium", 0.72],
+    ["high", 0.9],
+    ["ultra", 1]
+  ]);
+  function qualityPlan(query, fixed, dpr) {
+    const name = query.get("quality") ?? "auto";
+    const custom = name === "custom" ? Number(query.get("scale")) : NaN;
+    const scale = custom >= 0.42 && custom <= 1 ? custom : presets.get(name);
+    return {
+      scale: scale ?? (fixed ? 1 : dpr > 1.5 ? 0.72 : 0.95),
+      adaptive: !fixed && scale === void 0,
+      glare: name !== "low" && !query.has("noglare")
+    };
+  }
+
   // src/options.ts
   function readOptions(query) {
     function numeric(key) {
@@ -613,6 +633,99 @@ var Clearwater = (() => {
     }
   };
 
+  // src/performance/profiler.ts
+  var passes = [
+    "Ocean FFT",
+    "Ripples",
+    "Caustics",
+    "Water",
+    "Glare",
+    "Bloom",
+    "Composite"
+  ];
+  function textureBytes(w, h, levels, bytesPerPixel) {
+    let bytes = 0;
+    for (let i = 0; i < levels; i++) {
+      bytes += w * h * bytesPerPixel;
+      w = Math.max(1, w >> 1);
+      h = Math.max(1, h >> 1);
+    }
+    return bytes;
+  }
+  function createProfiler(gl) {
+    const timer = gl.getExtension(
+      "EXT_disjoint_timer_query_webgl2"
+    );
+    const textures = /* @__PURE__ */ new Map();
+    const timings = /* @__PURE__ */ new Map();
+    const pending = /* @__PURE__ */ new Map();
+    let active = false, sampling = false, frame = 0;
+    function finish() {
+      if (active) {
+        gl.endQuery(timer.TIME_ELAPSED_EXT);
+        active = false;
+      }
+    }
+    function discard() {
+      for (const query of pending.values()) gl.deleteQuery(query);
+      pending.clear();
+    }
+    function begin() {
+      if (!timer) return;
+      sampling = false;
+      if (gl.getParameter(timer.GPU_DISJOINT_EXT)) {
+        discard();
+        timings.clear();
+        return;
+      }
+      for (const [name, query] of pending) {
+        if (!gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) continue;
+        timings.set(name, gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6);
+        gl.deleteQuery(query);
+        pending.delete(name);
+      }
+      sampling = frame++ % 7 === 0 && pending.size === 0;
+    }
+    function pass2(name) {
+      if (!sampling) return;
+      finish();
+      const query = gl.createQuery();
+      if (!query) return;
+      pending.set(name, query);
+      gl.beginQuery(timer.TIME_ELAPSED_EXT, query);
+      active = true;
+    }
+    function report() {
+      const bytes = Array.from(textures.values()).reduce((a, b) => a + b, 0);
+      const rows = [
+        `${textures.size} textures \xB7 ~${(bytes / 1048576).toFixed(1)} MiB`
+      ];
+      if (!timer) rows.push("GPU timing unavailable");
+      else {
+        rows.push("GPU \xB7 last sample");
+        for (const name of passes) {
+          const ms = timings.get(name);
+          rows.push(
+            name.padEnd(12) + (ms === void 0 ? "\u2014" : `${ms.toFixed(2)} ms`)
+          );
+        }
+      }
+      return rows.join("\n");
+    }
+    return {
+      begin,
+      pass: pass2,
+      finish,
+      report,
+      textures,
+      dispose() {
+        finish();
+        discard();
+        textures.clear();
+      }
+    };
+  }
+
   // src/webgl/program.ts
   function createProgram(gl, vs, fs, name) {
     const p = gl.createProgram();
@@ -660,7 +773,7 @@ ${excerpt}`);
   }
 
   // src/webgl/context.ts
-  function createDevice(canvas, preserveDrawingBuffer) {
+  function createDevice(canvas, preserveDrawingBuffer, debug = false) {
     const context = canvas.getContext("webgl2", {
       antialias: false,
       alpha: false,
@@ -676,6 +789,7 @@ ${excerpt}`);
     const extAniso = gl.getExtension("EXT_texture_filter_anisotropic");
     if (!extF32 && !extF16)
       throw Error("This GPU cannot render to floating-point textures.");
+    const profiler = debug ? createProfiler(gl) : void 0;
     const FFT_FMT = extF32 ? gl.RGBA32F : gl.RGBA16F;
     const prog = (vs, fs, name) => createProgram(gl, vs, fs, name);
     function tex(w, h, fmt, {
@@ -706,7 +820,21 @@ ${excerpt}`);
             gl.getParameter(extAniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)
           )
         );
+      if (profiler)
+        profiler.textures.set(
+          t,
+          textureBytes(
+            w,
+            h,
+            levels,
+            fmt === gl.RGBA32F ? 16 : fmt === gl.RGBA16F ? 8 : 4
+          )
+        );
       return t;
+    }
+    function freeTexture(t) {
+      profiler?.textures.delete(t);
+      gl.deleteTexture(t);
     }
     function rt(w, h, fmt, opts) {
       const t = tex(w, h, fmt, opts);
@@ -727,13 +855,13 @@ ${excerpt}`);
         return { t, fb, w, h };
       } catch (error) {
         gl.deleteFramebuffer(fb);
-        gl.deleteTexture(t);
+        freeTexture(t);
         throw error;
       }
     }
     function release(r) {
       gl.deleteFramebuffer(r.fb);
-      gl.deleteTexture(r.t);
+      freeTexture(r.t);
     }
     function bindT(unit, t) {
       gl.activeTexture(gl.TEXTURE0 + unit);
@@ -743,7 +871,19 @@ ${excerpt}`);
       gl.bindFramebuffer(gl.FRAMEBUFFER, r ? r.fb : null);
       gl.viewport(0, 0, r ? r.w : canvas.width, r ? r.h : canvas.height);
     }
-    return { gl, extF32, FFT_FMT, prog, tex, rt, release, bindT, target };
+    return {
+      profiler,
+      freeTexture,
+      gl,
+      extF32,
+      FFT_FMT,
+      prog,
+      tex,
+      rt,
+      release,
+      bindT,
+      target
+    };
   }
 
   // src/shaders/common/fullscreen.vert?raw
@@ -929,7 +1069,7 @@ const int HALF_GRID = GRID_SIZE / 2;
     }
     function tex(...args) {
       const t = device.tex(...args);
-      cleanup.push(() => device.gl.deleteTexture(t));
+      cleanup.push(() => device.freeTexture(t));
       return t;
     }
     const { gl } = device;
@@ -1028,7 +1168,9 @@ const int HALF_GRID = GRID_SIZE / 2;
       let step2 = function(view, drop) {
         const shift = shiftWindow(center, view);
         if (drop) idleFrames = 0;
-        if (idleFrames >= 900) return;
+        device.profiler?.finish();
+        if (idleFrames >= sleepAfter) return;
+        device.profiler?.pass("Ripples");
         idleFrames++;
         gl.disable(gl.BLEND);
         gl.useProgram(pRipple.p);
@@ -1063,7 +1205,8 @@ const int HALF_GRID = GRID_SIZE / 2;
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.bindFramebuffer(gl.FRAMEBUFFER, ripN.fb);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      let idleFrames = 0;
+      const sleepAfter = 900;
+      let idleFrames = sleepAfter;
       return { step: step2, center, size: RSIZE, texture: ripN.t, dispose };
     } catch (error) {
       dispose();
@@ -1072,19 +1215,19 @@ const int HALF_GRID = GRID_SIZE / 2;
   }
 
   // src/lighting/causticsGeometry.ts
-  function buildGrid(G2) {
-    const v = new Float32Array((G2 + 1) * (G2 + 1) * 2);
+  function buildGrid(G) {
+    const v = new Float32Array((G + 1) * (G + 1) * 2);
     let o = 0;
-    for (let j = 0; j <= G2; j++)
-      for (let i = 0; i <= G2; i++) {
-        v[o++] = i / G2;
-        v[o++] = j / G2;
+    for (let j = 0; j <= G; j++)
+      for (let i = 0; i <= G; i++) {
+        v[o++] = i / G;
+        v[o++] = j / G;
       }
-    const idx = new Uint32Array(G2 * G2 * 6);
+    const idx = new Uint32Array(G * G * 6);
     o = 0;
-    for (let j = 0; j < G2; j++)
-      for (let i = 0; i < G2; i++) {
-        const a = j * (G2 + 1) + i, b = a + 1, c = a + G2 + 1, d = c + 1;
+    for (let j = 0; j < G; j++)
+      for (let i = 0; i < G; i++) {
+        const a = j * (G + 1) + i, b = a + 1, c = a + G + 1, d = c + 1;
         idx[o++] = a;
         idx[o++] = b;
         idx[o++] = c;
@@ -1104,9 +1247,9 @@ const int HALF_GRID = GRID_SIZE / 2;
   }
 
   // src/lighting/caustics.ts
-  var G = 256;
-  var C = 1024;
-  function createCaustics(device, L2, depth) {
+  function createCaustics(device, L2, depth, low = false) {
+    const G = low ? 128 : 256, C = low ? 512 : 1024;
+    const channels = low ? [1] : [0, 1, 2];
     const { gl, bindT, target } = device;
     const { rt, prog, buffer, vertexArray, dispose } = resourceScope(device);
     try {
@@ -1127,8 +1270,8 @@ const int HALF_GRID = GRID_SIZE / 2;
           gl.uniform1f(pCaus.u.uNorm, C / L2 * (C / L2));
           gl.uniform2fv(pCaus.u.uShift, causShift);
           gl.bindVertexArray(gridVAO);
-          for (let c = 0; c < IORS.length; c++) {
-            gl.colorMask(c === 0, c === 1, c === 2, false);
+          for (const c of channels) {
+            gl.colorMask(low || c === 0, low || c === 1, low || c === 2, false);
             gl.uniform1f(pCaus.u.uIor, IORS[c]);
             gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0, 9);
           }
@@ -1169,16 +1312,17 @@ const int HALF_GRID = GRID_SIZE / 2;
   }
 
   // src/postprocessing/renderTargets.ts
-  function allocate(device, W, H, glare) {
+  function allocate(device, W, H, glare, bloom) {
     const scope = resourceScope(device);
     const { rt, dispose } = scope;
     const { gl } = device;
     try {
       const hdrRT = rt(W, H, gl.RGBA16F);
       const qw = Math.max(1, W >> 1), qh = Math.max(1, H >> 1);
-      const half = () => rt(qw, qh, gl.RGBA16F);
+      const half = () => bloom ? rt(qw, qh, gl.RGBA16F) : hdrRT;
       const qA = half(), qB = half(), b1 = half();
-      const b2 = rt(Math.max(1, qw >> 2), Math.max(1, qh >> 2), gl.RGBA16F), b2t = rt(b2.w, b2.h, gl.RGBA16F);
+      const b2 = bloom ? rt(Math.max(1, qw >> 2), Math.max(1, qh >> 2), gl.RGBA16F) : hdrRT;
+      const b2t = bloom ? rt(b2.w, b2.h, gl.RGBA16F) : hdrRT;
       const effect = glare?.(scope, hdrRT);
       const streakRT = effect?.streakRT ?? rt(4, 4, gl.RGBA16F);
       if (!effect) {
@@ -1510,7 +1654,7 @@ const int HALF_GRID = GRID_SIZE / 2;
     }
     try {
       let resize2 = function(w, h) {
-        const next = allocate(device, w, h, glare);
+        const next = allocate(device, w, h, glare, bloom);
         buffers?.dispose();
         buffers = next;
         tick = 0;
@@ -1519,40 +1663,47 @@ const int HALF_GRID = GRID_SIZE / 2;
         if (!buffers) throw Error("Resize postprocessing before rendering");
         const { hdrRT, qA, qB, b1, b2, b2t, streakRT, renderGlare } = buffers;
         gl.disable(gl.BLEND);
-        gl.useProgram(pBright.p);
-        bindT(0, hdrRT.t);
-        gl.uniform1i(pBright.u.uSrc, 0);
-        target(qA);
-        gl.uniform1f(pBright.u.uThr, 2.5);
-        fullscreen();
-        if (renderGlare && tick++ % every === 0) renderGlare();
-        gl.useProgram(pBlur.p);
-        gl.uniform1i(pBlur.u.uSrc, 0);
-        target(qB);
-        bindT(0, qA.t);
-        gl.uniform2f(pBlur.u.uDir, 1, 0);
-        fullscreen();
-        target(b1);
-        bindT(0, qB.t);
-        gl.uniform2f(pBlur.u.uDir, 0, 1);
-        fullscreen();
-        gl.useProgram(pCopy.p);
-        target(b2);
-        bindT(0, b1.t);
-        gl.uniform1i(pCopy.u.uSrc, 0);
-        gl.uniform1f(pCopy.u.uK, 1);
-        fullscreen();
-        gl.useProgram(pBlur.p);
-        for (let i = 0; i < 2; i++) {
-          target(b2t);
-          bindT(0, b2.t);
-          gl.uniform2f(pBlur.u.uDir, 1.5, 0);
-          fullscreen();
-          target(b2);
-          bindT(0, b2t.t);
-          gl.uniform2f(pBlur.u.uDir, 0, 1.5);
-          fullscreen();
+        if (renderGlare && tick++ % every === 0) {
+          device.profiler?.pass("Glare");
+          renderGlare();
         }
+        if (bloom) {
+          device.profiler?.pass("Bloom");
+          gl.useProgram(pBright.p);
+          bindT(0, hdrRT.t);
+          gl.uniform1i(pBright.u.uSrc, 0);
+          target(qA);
+          gl.uniform1f(pBright.u.uThr, 2.5);
+          fullscreen();
+          gl.useProgram(pBlur.p);
+          gl.uniform1i(pBlur.u.uSrc, 0);
+          target(qB);
+          bindT(0, qA.t);
+          gl.uniform2f(pBlur.u.uDir, 1, 0);
+          fullscreen();
+          target(b1);
+          bindT(0, qB.t);
+          gl.uniform2f(pBlur.u.uDir, 0, 1);
+          fullscreen();
+          gl.useProgram(pCopy.p);
+          target(b2);
+          bindT(0, b1.t);
+          gl.uniform1i(pCopy.u.uSrc, 0);
+          gl.uniform1f(pCopy.u.uK, 1);
+          fullscreen();
+          gl.useProgram(pBlur.p);
+          for (let i = 0; i < 2; i++) {
+            target(b2t);
+            bindT(0, b2.t);
+            gl.uniform2f(pBlur.u.uDir, 1.5, 0);
+            fullscreen();
+            target(b2);
+            bindT(0, b2t.t);
+            gl.uniform2f(pBlur.u.uDir, 0, 1.5);
+            fullscreen();
+          }
+        }
+        device.profiler?.pass("Composite");
         if (view === "caus") {
           target(null);
           gl.useProgram(pCopy.p);
@@ -1586,7 +1737,8 @@ const int HALF_GRID = GRID_SIZE / 2;
       const pBlur = prog(...shaders.blur);
       const pCopy = prog(...shaders.copy);
       const pFinal = prog(...shaders.final);
-      const glare = enableGlare && device.extF32 ? createGlare(device, prog, fullscreen) : void 0;
+      const bloom = view !== "glare" && view !== "nopost" && view !== "caus";
+      const glare = enableGlare && device.extF32 && (bloom || view === "glare") ? createGlare(device, prog, fullscreen) : void 0;
       return { resize: resize2, post: post2, dispose };
     } catch (error) {
       dispose();
@@ -1695,9 +1847,11 @@ const int HALF_GRID = GRID_SIZE / 2;
       hidePanel() {
         controls.panel.hidden = true;
       },
-      stats(ms, w, h, quality) {
+      stats(ms, w, h, quality, details = "") {
         if (debug)
-          statsBox.textContent = `${(1e3 / ms).toFixed(0)} fps \xB7 ${w}\xD7${h} \xB7 q ${quality.toFixed(2)}`;
+          statsBox.textContent = `${ms > 0 ? (1e3 / ms).toFixed(0) : "\u2014"} fps \xB7 ${w}\xD7${h} \xB7 q ${quality.toFixed(2)}` + (details ? `
+${ms > 0 ? ms.toFixed(1) + " ms / frame" : "Fixed time"}
+${details}` : "");
       },
       dispose() {
         controller.abort();
@@ -1787,7 +1941,9 @@ const int HALF_GRID = GRID_SIZE / 2;
     const pMain = scope.prog(...shaders.water);
     return function render(hdrRT, B, t, { SUNV, density }) {
       const { w: W, h: H } = hdrRT;
+      device.profiler?.pass("Caustics");
       const causShift = caustics.render(SUNV, surfRT.t);
+      device.profiler?.pass("Water");
       target(hdrRT);
       gl.disable(gl.BLEND);
       gl.useProgram(pMain.p);
@@ -1891,50 +2047,75 @@ const int HALF_GRID = GRID_SIZE / 2;
             pipeline.resize
           );
         }, pause2 = function() {
+          intervals = 0;
           loop.pause();
           input.cancel();
         }, frame2 = function(elapsed, dt) {
           const t = options.time ?? elapsed;
           if (!input.dragging) advanceCamera(cam);
           const basis = cameraBasis(cam, t, fixed);
-          ocean.runFFT(t * 0.9);
-          const drop = tap ? projectDrop(
-            tap[0] / innerWidth * 2 - 1,
-            1 - tap[1] / innerHeight * 2,
-            basis,
-            VFOV,
-            hdr.w / hdr.h,
-            ripples.center,
-            ripples.size
-          ) : null;
-          ripples.step(basis, drop);
-          tap = void 0;
-          water(hdr, basis, t, ui.state);
-          pipeline.post(
-            t,
-            ui.state.exposure,
-            caustics.texture,
-            glareInterval(fixed, quality, dpr)
-          );
+          profiler?.begin();
+          profiler?.pass("Ocean FFT");
+          try {
+            ocean.runFFT(t * 0.9);
+            const drop = tap ? projectDrop(
+              tap[0] / innerWidth * 2 - 1,
+              1 - tap[1] / innerHeight * 2,
+              basis,
+              VFOV,
+              hdr.w / hdr.h,
+              ripples.center,
+              ripples.size
+            ) : null;
+            ripples.step(basis, drop);
+            tap = void 0;
+            water(hdr, basis, t, ui.state);
+            pipeline.post(
+              t,
+              ui.state.exposure,
+              caustics.texture,
+              glareInterval(fixed, quality, dpr)
+            );
+          } finally {
+            profiler?.finish();
+          }
+          if (profiler) {
+            const now = performance.now();
+            if (!intervals) sampleStart = now;
+            if (++intervals >= 16 || now - sampleStart >= 500 || fixed) {
+              ui.stats(
+                !fixed && intervals > 1 ? (now - sampleStart) / (intervals - 1) : 0,
+                hdr.w,
+                hdr.h,
+                quality,
+                profiler.report()
+              );
+              intervals = 1;
+              sampleStart = now;
+            }
+          }
           if (fixed) {
             window.__frames = ++rendered;
             return;
           }
+          if (!plan.adaptive) return;
           const next = adaptive.sample(dt, quality);
           if (next !== quality) {
             quality = next;
             resize2();
           }
-          if (adaptive.frames % 15 === 0)
-            ui.stats(adaptive.averageMs, hdr.w, hdr.h, quality);
         };
         var resize = resize2, pause = pause2, frame = frame2;
-        const device = createDevice(canvas, fixed), { gl } = device;
+        const device = createDevice(canvas, fixed, query.has("debug")), { gl } = device;
+        const { profiler } = device;
+        if (profiler) own(profiler);
         const scope = own(resourceScope(device));
         const fullscreen = fullscreenTriangle(gl, scope);
         const ocean = own(createOcean(device, fullscreen));
         const ripples = own(createRipples(device, fullscreen));
-        const caustics = own(createCaustics(device, ocean.L, DEPTH));
+        const caustics = own(
+          createCaustics(device, ocean.L, DEPTH, query.get("quality") === "low")
+        );
         const texture = scope.tex(1024, 1024, gl.SRGB8_ALPHA8, {
           wrap: gl.REPEAT,
           mip: true,
@@ -1949,16 +2130,12 @@ const int HALF_GRID = GRID_SIZE / 2;
           caustics,
           texture
         );
-        const pipeline = own(
-          createPost(
-            device,
-            fullscreen,
-            !query.has("noglare"),
-            query.get("view")
-          )
-        );
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        let quality = fixed ? 1 : dpr > 1.5 ? 0.72 : 0.95;
+        const plan = qualityPlan(query, fixed, dpr);
+        const pipeline = own(
+          createPost(device, fullscreen, plan.glare, query.get("view"))
+        );
+        let quality = plan.scale;
         let hdr = resizeTarget(
           canvas,
           void 0,
@@ -1989,6 +2166,7 @@ const int HALF_GRID = GRID_SIZE / 2;
           frame2
         );
         own({ dispose: () => loop.pause() });
+        let sampleStart = 0, intervals = 0;
         document.addEventListener(
           "visibilitychange",
           () => {

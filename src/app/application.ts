@@ -1,3 +1,4 @@
+import { qualityPlan } from "../performance/quality";
 import {
   createDevice,
   createOcean,
@@ -93,13 +94,17 @@ export function start(
   function initialize() {
     const { signal, own, dispose } = lifecycle();
     try {
-      const device = createDevice(canvas, fixed),
+      const device = createDevice(canvas, fixed, query.has("debug")),
         { gl } = device;
+      const { profiler } = device;
+      if (profiler) own(profiler);
       const scope = own(resourceScope(device));
       const fullscreen = fullscreenTriangle(gl, scope);
       const ocean = own(createOcean(device, fullscreen));
       const ripples = own(createRipples(device, fullscreen));
-      const caustics = own(createCaustics(device, ocean.L, DEPTH));
+      const caustics = own(
+        createCaustics(device, ocean.L, DEPTH, query.get("quality") === "low"),
+      );
       const texture = scope.tex(1024, 1024, gl.SRGB8_ALPHA8, {
         wrap: gl.REPEAT,
         mip: true,
@@ -114,16 +119,12 @@ export function start(
         caustics,
         texture,
       );
-      const pipeline = own(
-        createPost(
-          device,
-          fullscreen,
-          !query.has("noglare"),
-          query.get("view"),
-        ),
-      );
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      let quality = fixed ? 1 : dpr > 1.5 ? 0.72 : 0.95;
+      const plan = qualityPlan(query, fixed, dpr);
+      const pipeline = own(
+        createPost(device, fullscreen, plan.glare, query.get("view")),
+      );
+      let quality = plan.scale;
       let hdr = resizeTarget(
         canvas,
         undefined,
@@ -169,7 +170,10 @@ export function start(
         frame,
       );
       own({ dispose: () => loop.pause() });
+      let sampleStart = 0,
+        intervals = 0;
       function pause() {
+        intervals = 0;
         loop.pause();
         input.cancel();
       }
@@ -185,38 +189,60 @@ export function start(
         const t = options.time ?? elapsed;
         if (!input.dragging) advanceCamera(cam);
         const basis = cameraBasis(cam, t, fixed);
-        ocean.runFFT(t * 0.9);
-        const drop = tap
-          ? projectDrop(
-              (tap[0] / innerWidth) * 2 - 1,
-              1 - (tap[1] / innerHeight) * 2,
-              basis,
-              VFOV,
-              hdr.w / hdr.h,
-              ripples.center,
-              ripples.size,
-            )
-          : null;
-        ripples.step(basis, drop);
-        tap = undefined;
-        water(hdr, basis, t, ui.state);
-        pipeline.post(
-          t,
-          ui.state.exposure,
-          caustics.texture,
-          glareInterval(fixed, quality, dpr),
-        );
+        profiler?.begin();
+        profiler?.pass("Ocean FFT");
+        try {
+          ocean.runFFT(t * 0.9);
+          const drop = tap
+            ? projectDrop(
+                (tap[0] / innerWidth) * 2 - 1,
+                1 - (tap[1] / innerHeight) * 2,
+                basis,
+                VFOV,
+                hdr.w / hdr.h,
+                ripples.center,
+                ripples.size,
+              )
+            : null;
+          ripples.step(basis, drop);
+          tap = undefined;
+          water(hdr, basis, t, ui.state);
+          pipeline.post(
+            t,
+            ui.state.exposure,
+            caustics.texture,
+            glareInterval(fixed, quality, dpr),
+          );
+        } finally {
+          profiler?.finish();
+        }
+        if (profiler) {
+          const now = performance.now();
+          if (!intervals) sampleStart = now;
+          if (++intervals >= 16 || now - sampleStart >= 500 || fixed) {
+            ui.stats(
+              !fixed && intervals > 1
+                ? (now - sampleStart) / (intervals - 1)
+                : 0,
+              hdr.w,
+              hdr.h,
+              quality,
+              profiler.report(),
+            );
+            intervals = 1;
+            sampleStart = now;
+          }
+        }
         if (fixed) {
           window.__frames = ++rendered;
           return;
         }
+        if (!plan.adaptive) return;
         const next = adaptive.sample(dt, quality);
         if (next !== quality) {
           quality = next;
           resize();
         }
-        if (adaptive.frames % 15 === 0)
-          ui.stats(adaptive.averageMs, hdr.w, hdr.h, quality);
       }
       loadBed(
         gl,

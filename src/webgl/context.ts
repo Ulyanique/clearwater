@@ -1,3 +1,4 @@
+import { createProfiler, textureBytes } from "../performance/profiler";
 import { createProgram } from "./program";
 interface TextureOptions {
   filter?: number;
@@ -8,6 +9,7 @@ interface TextureOptions {
 export function createDevice(
   canvas: HTMLCanvasElement,
   preserveDrawingBuffer: boolean,
+  debug = false,
 ) {
   const context = canvas.getContext("webgl2", {
     antialias: false,
@@ -24,6 +26,7 @@ export function createDevice(
   const extAniso = gl.getExtension("EXT_texture_filter_anisotropic");
   if (!extF32 && !extF16)
     throw Error("This GPU cannot render to floating-point textures.");
+  const profiler = debug ? createProfiler(gl) : undefined;
   const FFT_FMT = extF32 ? gl.RGBA32F : gl.RGBA16F;
   const prog = (vs: string, fs: string, name: string) =>
     createProgram(gl, vs, fs, name);
@@ -60,7 +63,21 @@ export function createDevice(
           gl.getParameter(extAniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT),
         ),
       );
+    if (profiler)
+      profiler.textures.set(
+        t,
+        textureBytes(
+          w,
+          h,
+          levels,
+          fmt === gl.RGBA32F ? 16 : fmt === gl.RGBA16F ? 8 : 4,
+        ),
+      );
     return t;
+  }
+  function freeTexture(t: WebGLTexture) {
+    profiler?.textures.delete(t);
+    gl.deleteTexture(t);
   }
   function rt(w: number, h: number, fmt: number, opts?: TextureOptions) {
     const t = tex(w, h, fmt, opts);
@@ -81,14 +98,14 @@ export function createDevice(
       return { t, fb, w, h };
     } catch (error) {
       gl.deleteFramebuffer(fb);
-      gl.deleteTexture(t);
+      freeTexture(t);
       throw error;
     }
   }
   type Target = ReturnType<typeof rt>;
   function release(r: Target) {
     gl.deleteFramebuffer(r.fb);
-    gl.deleteTexture(r.t);
+    freeTexture(r.t);
   }
   function bindT(unit: number, t: WebGLTexture) {
     gl.activeTexture(gl.TEXTURE0 + unit);
@@ -99,5 +116,17 @@ export function createDevice(
     gl.viewport(0, 0, r ? r.w : canvas.width, r ? r.h : canvas.height);
   }
 
-  return { gl, extF32, FFT_FMT, prog, tex, rt, release, bindT, target };
+  return {
+    profiler,
+    freeTexture,
+    gl,
+    extF32,
+    FFT_FMT,
+    prog,
+    tex,
+    rt,
+    release,
+    bindT,
+    target,
+  };
 }

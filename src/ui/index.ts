@@ -43,9 +43,13 @@ export function mountUI(fixed: boolean, debug: boolean) {
     hidePanel() {
       controls.panel.hidden = true;
     },
-    stats(ms: number, w: number, h: number, quality: number) {
+    stats(ms: number, w: number, h: number, quality: number, details = "") {
       if (debug)
-        statsBox.textContent = `${(1000 / ms).toFixed(0)} fps · ${w}×${h} · q ${quality.toFixed(2)}`;
+        statsBox.textContent =
+          `${ms > 0 ? (1000 / ms).toFixed(0) : "—"} fps · ${w}×${h} · q ${quality.toFixed(2)}` +
+          (details
+            ? `\n${ms > 0 ? ms.toFixed(1) + " ms / frame" : "Fixed time"}\n${details}`
+            : "");
     },
     dispose() {
       controller.abort();

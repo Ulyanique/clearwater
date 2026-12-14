@@ -25,11 +25,14 @@ export function createRipples(
     gl.bindFramebuffer(gl.FRAMEBUFFER, ripN.fb);
     gl.clear(gl.COLOR_BUFFER_BIT);
 
-    let idleFrames = 0;
+    const sleepAfter = 900;
+    let idleFrames = sleepAfter; // Cleared textures remain flat until the first tap.
     function step(view: View, drop: number[] | null) {
       const shift = shiftWindow(center, view);
       if (drop) idleFrames = 0;
-      if (idleFrames >= 900) return;
+      device.profiler?.finish();
+      if (idleFrames >= sleepAfter) return;
+      device.profiler?.pass("Ripples");
       idleFrames++;
       gl.disable(gl.BLEND);
       gl.useProgram(pRipple.p);

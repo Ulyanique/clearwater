@@ -109,7 +109,10 @@ it("alternates ripple buffers, sleeps after 900 steps and resumes on consecutive
   const r = createRipples(open(), draw);
   const view = { pos: [0, 1, 0], f: [0, -1, 0] as [number, number, number] };
   expect(gl.clear).toHaveBeenCalledTimes(3);
-  for (let i = 0; i < 900; i++) r.step(view, null);
+  r.step(view, null);
+  expect(draw).not.toHaveBeenCalled();
+  r.step(view, [0.5, 0.5, 0.022, 0.07]);
+  for (let i = 1; i < 900; i++) r.step(view, null);
   expect(draw).toHaveBeenCalledTimes(1800);
   expect(gl.bindTexture.mock.calls[3][1]).not.toBe(
     gl.bindTexture.mock.calls[5][1],
@@ -180,11 +183,11 @@ it.each(["nopost", "caus", null])(
     expect(() => pipeline.post(0, 1, {}, 1)).toThrow(/Resize/);
     pipeline.resize(1, 1);
     pipeline.post(0, 1, {}, 1);
-    expect(draw).toHaveBeenCalledTimes(9);
+    expect(draw).toHaveBeenCalledTimes(view === null ? 9 : 1);
     expect(gl.clear).toHaveBeenCalledOnce();
     expect(gl.texSubImage2D).not.toHaveBeenCalled();
     pipeline.dispose();
-    expect(gl.deleteFramebuffer).toHaveBeenCalledTimes(7);
+    expect(gl.deleteFramebuffer).toHaveBeenCalledTimes(view === null ? 7 : 2);
   },
 );
 it("reuses glare until refresh, resizing forces a new pass", () => {
@@ -196,12 +199,12 @@ it("reuses glare until refresh, resizing forces a new pass", () => {
   const count = draw.mock.calls.length;
   expect(count).toBeGreaterThan(70);
   pipeline.post(2, 1, {}, 3);
-  expect(draw).toHaveBeenCalledTimes(count + 9);
+  expect(draw).toHaveBeenCalledTimes(count + 1);
   pipeline.resize(180, 320);
   pipeline.post(3, 1, {}, 3);
-  expect(draw).toHaveBeenCalledTimes(count * 2 + 9);
+  expect(draw).toHaveBeenCalledTimes(count * 2 + 1);
   pipeline.dispose();
-  expect(gl.deleteTexture).toHaveBeenCalledTimes(26);
+  expect(gl.deleteTexture).toHaveBeenCalledTimes(16);
 });
 it("rolls back a failed resize and keeps the old targets usable", () => {
   const { gl, open } = mock();

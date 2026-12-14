@@ -4,13 +4,17 @@ import type { Vec3 } from "../vector";
 import { resourceScope } from "../webgl/resources";
 import { buildGrid } from "./causticsGeometry";
 import { refractionShift, IORS } from "./refraction";
-const G = 256,
-  C = 1024;
+
 export function createCaustics(
   device: ReturnType<typeof createDevice>,
   L: number,
   depth: number,
+  low = false,
 ) {
+  const G = low ? 128 : 256,
+    C = low ? 512 : 1024;
+  // Low approximates all color channels with green's refractive index.
+  const channels = low ? [1] : [0, 1, 2];
   const { gl, bindT, target } = device;
   const { rt, prog, buffer, vertexArray, dispose } = resourceScope(device);
   try {
@@ -51,8 +55,8 @@ export function createCaustics(
         gl.uniform1f(pCaus.u.uNorm, (C / L) * (C / L));
         gl.uniform2fv(pCaus.u.uShift, causShift);
         gl.bindVertexArray(gridVAO);
-        for (let c = 0; c < IORS.length; c++) {
-          gl.colorMask(c === 0, c === 1, c === 2, false);
+        for (const c of channels) {
+          gl.colorMask(low || c === 0, low || c === 1, low || c === 2, false);
           gl.uniform1f(pCaus.u.uIor, IORS[c]);
           gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0, 9);
         }
