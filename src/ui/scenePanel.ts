@@ -1,3 +1,4 @@
+import { waterEffects } from "./waterEffects";
 import { bindWeather } from "./weather";
 import { validateWeather, type Weather } from "../simulation/weather";
 import { paint } from "./range";
@@ -59,19 +60,18 @@ export function bindPanel(
   const weather = bindWeather(form, signal);
   const sky = bindSky(form, signal);
   const draw = form.querySelector<HTMLInputElement>("#drawRipples")!;
-  const leaves = form.querySelector<HTMLInputElement>("#leaves")!;
+  const effects = waterEffects(form);
   const settings = {} as Values;
   const snapshot = () => ({
     ...settings,
     draw: draw.checked,
-    leaves: leaves.valueAsNumber,
+    ...effects.read(),
     sky: sky.settings(),
     weather: weather.read(),
   });
   const input = (key: keyof Values) =>
     form.elements.namedItem(key) as HTMLInputElement;
   function read() {
-    paint(leaves);
     for (const key of fields) {
       const slider = input(key);
       settings[key] = slider.valueAsNumber;
@@ -80,7 +80,7 @@ export function bindPanel(
     return {
       ...sceneState(settings),
       draw: draw.checked,
-      leaves: leaves.valueAsNumber / 100,
+      ...effects.read(100),
       weather: weather.read(),
       clouds: sky.settings().clouds / 100,
       tint: settings.tint / 100,
@@ -107,10 +107,10 @@ export function bindPanel(
     atmosphere?: SkySettings,
     conditions?: Weather,
     drawing = false,
-    density = 0,
+    effectValues?: Parameters<typeof effects.apply>[0],
   ) {
+    effects.apply(effectValues);
     draw.checked = drawing;
-    leaves.valueAsNumber = density;
     weather.apply(conditions);
     sky.apply(atmosphere);
     for (const key of fields)
@@ -129,20 +129,14 @@ export function bindPanel(
       )
         throw Error("Invalid scene");
     }
-    const { draw = false, leaves = 0 } = data;
-    if (
-      typeof draw !== "boolean" ||
-      !Number.isInteger(leaves) ||
-      leaves < 0 ||
-      leaves > 100
-    )
-      throw Error("Invalid water effects");
+    const { draw = false } = data;
+    if (typeof draw !== "boolean") throw Error("Invalid drawing mode");
     apply(
       data,
       validateSky(data.sky),
       validateWeather(data.weather),
       draw,
-      leaves,
+      data,
     );
   }
   if (!fixed) {
@@ -204,6 +198,7 @@ export function bindPanel(
   );
   return {
     panel,
+    effects,
     sky,
     weather,
     restore,

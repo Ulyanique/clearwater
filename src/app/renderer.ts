@@ -35,9 +35,13 @@ export function createWaterPass(
       caustic,
       clouds,
       leaves,
+      bubbles,
+      particles,
+      rays,
     }: ReturnType<typeof mountUI>["state"],
     sky: ReturnType<ReturnType<typeof mountUI>["daylight"]>,
     weather: WeatherFrame,
+    quality: number,
   ) {
     const SUNV = sky?.SUNV ?? manual;
     const { w: W, h: H } = hdrRT;
@@ -57,6 +61,10 @@ export function createWaterPass(
     gl.uniform1f(u.uMoon, sky?.moon ? 1 : 0);
     gl.uniform1f(u.uPower, sky?.power ?? 1);
     gl.uniform1f(u.uClouds, clouds);
+    gl.uniform1f(u.uBubbles, bubbles);
+    gl.uniform1f(u.uParticles, particles);
+    gl.uniform1f(u.uRays, rays);
+    gl.uniform1i(u.uLayers, quality < 0.65 ? 2 : quality < 0.85 ? 4 : 6);
     gl.uniform1f(u.uLeaves, leaves);
     gl.uniform2f(u.uWind, weather.vx, weather.vz);
     gl.uniform2f(u.uDrift, weather.x, weather.z);

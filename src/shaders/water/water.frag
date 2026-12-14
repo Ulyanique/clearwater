@@ -106,19 +106,9 @@ void main(){
   vec3 Lmid = SUN*Ts*exp(-SIG_T*depthHere*0.5/(-sunT.y))*(ph+0.02) + skyIrr*exp(-SIG_A*depthHere*0.6)/(4.0*PI);
   vec3 Lin = SIG_S/SIG_T * Lmid * (1.0 - Tv) * 3.2;
   vec3 under = Lfloor*Tv + Lin;
-  // suspended specks at three depths: tiny sunlit particles that give the water column volume
-  for (int k=0;k<3;k++){
-    float dz = 0.22 + 0.38*float(k);
-    float tt = dz / max(-tr.y, 0.05);
-    vec2 q = (P.xz + tr.xz*tt)*48.0 + vec2(uTime*(0.05+0.03*float(k)), uTime*0.02) + float(k)*17.0;
-    vec2 id = floor(q), f = fract(q) - 0.5;
-    float r = hash12(id + float(k)*13.1);
-    vec2 of = vec2(hash12(id+3.1), hash12(id+7.7)) - 0.5;
-    float fw = fwidth(q.x) + fwidth(q.y);
-    float dot_ = smoothstep(0.10 + fw, 0.0, length(f - of*0.6)) * step(0.988, r) * step(tt, s);
-    float fade = exp(-SIG_T.g*tt*2.0) * smoothstep(1.2, 0.3, fw);
-    under += dot_ * fade * SUN * Ts * 0.022 * mix(vec3(0.9,1.0,0.95), vec3(0.4,0.35,0.3), step(0.992, r));
-  }
+  under=suspended(under,P,tr,s,SIG_T,SUN,Ts);
+  if(uRays>0.0 && uNight<1.0) under+=shafts(P,tr,s,sunT,SIG_T)*SUN*Ts*(1.0-uNight);
+  if(uBubbles>0.0) under=bubbles(under,P,tr,s,SIG_T,SUN*Ts+skyIrr);
 
   vec3 col = F*refl + (1.0-F)*under + spec;
 

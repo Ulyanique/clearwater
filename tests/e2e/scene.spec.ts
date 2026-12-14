@@ -256,3 +256,17 @@ test("reference: floating leaves", async ({ page }) => {
     timeout: 30000,
   });
 });
+test("reference: underwater light and bubbles", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 420 });
+  await page.goto(
+    url + "?t=5&frames=1&noglare&bubbles=95&particles=175&rays=90",
+  );
+  await page.waitForFunction(
+    'window.__frames===1 || !document.querySelector("#err").hidden',
+  );
+  await expect(page.locator("#err")).toBeEmpty();
+  await expect(page.locator("canvas")).toHaveScreenshot("underwater.png", {
+    maxDiffPixelRatio: 0.005,
+    timeout: 30000,
+  });
+});

@@ -231,6 +231,9 @@ it("restores the running sky clock and accepts pre-sky saves", () => {
   delete old.weather;
   delete old.draw;
   delete old.leaves;
+  delete old.particles;
+  delete old.rays;
+  delete old.bubbles;
   old.density = 120;
   localStorage.setItem("clearwater.scene.v1", JSON.stringify(old));
   ui.dispose();
@@ -275,14 +278,55 @@ it("saves and resets water effects", () => {
   document.querySelector("form")!.reset();
   expect(ui.state).toMatchObject({ draw: false, leaves: 0 });
 });
-it("rejects out-of-range foliage before applying saved settings", () => {
-  get("drawRipples").click();
-  const key = "clearwater.scene.v1";
-  const saved = JSON.parse(localStorage.getItem(key)!);
-  saved.leaves = 101;
-  localStorage.setItem(key, JSON.stringify(saved));
+it.each([
+  { leaves: 101 },
+  { draw: 1 },
+  { rays: 101 },
+  { particles: null },
+  { bubbles: -1 },
+])(
+  "rejects invalid water settings %o before applying saved settings",
+  (invalid) => {
+    get("drawRipples").click();
+    const key = "clearwater.scene.v1";
+    const saved = JSON.parse(localStorage.getItem(key)!);
+    Object.assign(saved, invalid);
+    localStorage.setItem(key, JSON.stringify(saved));
+    ui.dispose();
+    document.body.innerHTML = markup;
+    ui = mountUI(false, false);
+    expect(ui.state.draw).toBe(false);
+  },
+);
+it("restores underwater controls and resets to the original suspended particles", () => {
+  ui.dispose();
+  ui = mountUI(
+    false,
+    false,
+    new URLSearchParams("bubbles=75&particles=185&rays=35"),
+  );
   ui.dispose();
   document.body.innerHTML = markup;
   ui = mountUI(false, false);
-  expect(ui.state.draw).toBe(false);
+  expect(ui.state).toMatchObject({
+    bubbles: 0.75,
+    particles: 1.85,
+    rays: 0.35,
+  });
+  document.querySelector("form")!.reset();
+  expect(ui.state).toMatchObject({ bubbles: 0, particles: 1, rays: 0 });
+});
+it("ignores invalid effect parameters independently", () => {
+  ui.dispose();
+  ui = mountUI(
+    true,
+    false,
+    new URLSearchParams("bubbles=-1&particles=201&rays=0.3&leaves=12"),
+  );
+  expect(ui.state).toMatchObject({
+    bubbles: 0,
+    particles: 1,
+    rays: 0,
+    leaves: 0.12,
+  });
 });

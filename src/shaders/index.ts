@@ -1,3 +1,4 @@
+import underwater from "./water/underwater.glsl?raw";
 import fullscreen from "./common/fullscreen.vert?raw";
 import header from "./common/header.glsl?raw";
 import surface from "./water/surface.glsl?raw";
@@ -39,6 +40,7 @@ export const shaders = {
       sampling +
       seabed +
       fresnel +
+      underwater +
       water,
     "water",
   ),

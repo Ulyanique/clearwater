@@ -258,6 +258,7 @@ export function start(
             ui.state,
             ui.daylight(loop.frameSeconds),
             weather,
+            quality,
           );
           pipeline.post(
             t,

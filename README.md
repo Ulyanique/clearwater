@@ -107,3 +107,9 @@ Gusts drive wave amplitude, ocean displacement, cloud drift and rain slant. Scre
 Hold **Shift** while dragging, or enable **Scene → Water → Draw ripples on drag** for touch or mouse. The gesture mode locks on pointer down. The solver joins consecutive projected positions with a softened line impulse; holding still adds no further impulses. Turn drawing off to rotate the camera again.
 
 **Floating leaves** controls procedural leaf density (0–100%, off by default). Try `?leaves=35&weather=cloudy`. The blades drift with wind and a slow current, and respond to the surface slope. They are shaded in the existing water pass, not simulated rigid bodies. Both Water controls are saved with the scene.
+
+### Underwater light and bubbles
+
+In **Scene → Water**, adjust **Rising bubbles** (0–100%), **Suspended particles** (0–200%) and **Sun shafts** (0–100%). Try `?bubbles=55&particles=140&rays=35`. Reset and older saves use 0%, 100%, 0% respectively, preserving the original suspended specks.
+
+Bubbles are procedural lenses in rising layers, not simulated air volumes. The shaft shader samples the caustics map along the refracted view ray, attenuating sunlight with distance, cloud cover and water density. Both effects run in the water pass with no extra render targets. Each uses 2 layers/samples below 65% render scale, 4 below 85%, otherwise 6. The existing three particle depths remain independent of quality.
