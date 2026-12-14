@@ -285,3 +285,25 @@ test("reference: underwater light and bubbles", async ({ page }) => {
     timeout: 30000,
   });
 });
+test("camera mode, projection and manual override without branding", async ({
+  page,
+}) => {
+  await page.goto(url + "?quality=low");
+  await expect(page.locator("#credit")).toHaveCount(0);
+  await page.locator("summary").click();
+  await page.getByRole("button", { name: "Camera" }).click();
+  await page.getByRole("button", { name: "Surface" }).click();
+  await page.locator("#fov").press("ArrowLeft");
+  await expect(page.locator("#fov")).toHaveAttribute("aria-valuetext", "63°");
+  await page.locator("#motion").selectOption("ambient");
+  await page.locator("summary").click();
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  await page.mouse.click(60, 200);
+  await expect(page.locator("#motion")).toHaveValue("manual");
+  await expect(page.locator("#err")).toBeEmpty();
+});

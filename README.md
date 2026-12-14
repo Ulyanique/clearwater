@@ -57,7 +57,7 @@ Use `?debug&quality=low` for a lower-cost preview. Without a quality override th
 | Caustics, `src/lighting/` | `G` ray grid, `C` caustics resolution, `IORS` per-channel refraction |
 | Main water shader, `src/shaders/water/` | Fresnel, absorption, seabed shading (GLSL) |
 | Post / Lens diffraction glare, `src/postprocessing/` and `src/shaders/post/` | Bloom, glare, tone curve, grain |
-| Camera & input | `elevation`, `azimuth` sun position, `VFOV` |
+| Camera & input | `elevation`, `azimuth` sun position, vertical FOV via Scene → Camera |
 | Loop | Frame loop, adaptive quality |
 
 The build embeds `src/assets/bed.jpg` as a data URL. To regenerate it, run `python tools/make_pebbles.py` (numpy, scipy, pillow), copy `pebbles.jpg` to `src/assets/bed.jpg`, then rebuild.
@@ -119,3 +119,9 @@ Bubbles are procedural lenses in rising layers, not simulated air volumes. The s
 Open **Scene → Sound → Enable sound** to create a Web Audio context. Start at a low master volume. Five independent faders control waves, rain, wind, drops and thunder. Wave height and speed shape the surf, weather drives rain and gusts, and taps or drawn ripples trigger short tones. Thunder follows a lightning pulse by 1.8 seconds; **Weather → Lightning flashes** is off by default, including for Storm.
 
 All sounds use locally generated noise, filters and oscillators. No audio files or requests are needed. The mix is session-only and separate from scene JSON. Hiding the page suspends playback; turning sound off or losing the graphics context releases audio. Changing display quality reuses the existing audio graph.
+
+### Cinematic camera
+
+Open **Scene → Camera**. Choose Surface, Overhead, Horizon or Classic for a smooth change of height and pitch, or set vertical field of view from 35° to 95° (default 64°). The same projection is used for ripple picking. Panorama turns slowly; Ambient also varies height, pitch, daylight (120-second cycle) and weather between clear and rain. Ambient temporarily overrides sky and weather without overwriting the manual setup. A normal press on the canvas returns control to you. Drawing gestures pause the camera instead.
+
+Scene and weather presets ease into their new values over two seconds. Enable **Hide UI when idle** and close the panel to hide controls after four seconds. Move the pointer, touch the screen or press a key to wake them. Camera controls are session-only. Reset scene restores the classic camera and disables idle hiding.

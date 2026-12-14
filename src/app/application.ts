@@ -1,3 +1,4 @@
+import { bindCinema } from "../ui/cinema";
 import { bindSound } from "../ui/sound";
 import { WeatherMotion } from "../simulation/weather";
 import { qualityPlan } from "../performance/quality";
@@ -22,7 +23,7 @@ import { resizeTarget } from "./resize";
 import { resourceScope } from "../webgl/resources";
 import { fullscreenTriangle } from "../webgl/fullscreen";
 import { loadBed } from "../webgl/textureLoader";
-import { createWaterPass, VFOV, DEPTH } from "./renderer";
+import { createWaterPass, DEPTH } from "./renderer";
 declare global {
   interface Window {
     __frames?: number;
@@ -40,6 +41,14 @@ export function start(
   const ui = app.own(mountUI(fixed, query.has("debug"), query));
   const sound = app.own(bindSound(ui.panel, signal));
   const cam = { yaw: options.yaw, pitch: options.pitch, vy: 0, vp: 0, h: 1.55 };
+  const cinema = bindCinema(ui.panel, cam, signal);
+  canvas.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (!ui.state.draw && !e.shiftKey) cinema.interrupt();
+    },
+    { signal },
+  );
   ui.panel.addEventListener(
     "looksky",
     () => {
@@ -219,20 +228,26 @@ export function start(
       );
       function frame(elapsed: number, dt: number) {
         const t = options.time ?? elapsed;
+        const { state, sky, fov } = cinema.frame(
+          loop.frameSeconds,
+          ui.state,
+          input.dragging,
+          ui.daylight,
+        );
         if (!input.dragging) advanceCamera(cam);
         const basis = cameraBasis(cam, t, fixed);
         profiler?.begin();
         profiler?.pass("Ocean FFT");
         try {
           const weather = wind.sample(
-            ui.state.weather,
+            state.weather,
             t,
             fixed ? (rendered === 0 ? t : 0) : dt,
           );
-          waveTime += dt * ui.state.speed;
+          waveTime += dt * state.speed;
           ocean.runFFT(
             (options.time ?? waveTime) * 0.9,
-            Math.min(1.8, ui.state.waves * (1 + weather.gust * 0.5)),
+            Math.min(1.8, state.waves * (1 + weather.gust * 0.5)),
             weather,
           );
           const project = (point: number[]) =>
@@ -240,7 +255,7 @@ export function start(
               (point[0] / innerWidth) * 2 - 1,
               1 - (point[1] / innerHeight) * 2,
               basis,
-              VFOV,
+              fov,
               hdr.w / hdr.h,
               ripples.center,
               ripples.size,
@@ -251,32 +266,24 @@ export function start(
             anchor = tap;
             if (drop) drop[3] *= 0.24;
           }
-          if (drop) drop[3] *= ui.state.strength;
+          if (drop) drop[3] *= state.strength;
           sound.frame({
             gust: weather.gust,
             rain: weather.rain,
             flash: weather.flash,
-            waves: ui.state.waves,
-            speed: ui.state.speed,
+            waves: state.waves,
+            speed: state.speed,
             drop: drop ? drop[3] / 0.07 : 0,
           });
           ripples.step(basis, drop, weather.rain, from);
           tap = undefined;
-          water(
-            hdr,
-            basis,
-            t,
-            ui.state,
-            ui.daylight(loop.frameSeconds),
-            weather,
-            quality,
-          );
+          water(hdr, basis, t, state, sky, weather, quality, fov);
           pipeline.post(
             t,
-            ui.state.exposure,
+            state.exposure,
             caustics.texture,
             glareInterval(fixed, quality, dpr),
-            ui.state.bloom,
+            state.bloom,
           );
         } finally {
           profiler?.finish();

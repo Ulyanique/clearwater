@@ -9,8 +9,7 @@ import type {
 } from "../index";
 import type { resourceScope } from "../webgl/resources";
 import { shaders } from "../shaders";
-export const DEPTH = 1.6,
-  VFOV = (64 * Math.PI) / 180;
+export const DEPTH = 1.6;
 type Device = ReturnType<typeof createDevice>;
 export function createWaterPass(
   device: Device,
@@ -42,6 +41,7 @@ export function createWaterPass(
     sky: ReturnType<ReturnType<typeof mountUI>["daylight"]>,
     weather: WeatherFrame,
     quality: number,
+    fov: number,
   ) {
     const SUNV = sky?.SUNV ?? manual;
     const { w: W, h: H } = hdrRT;
@@ -83,7 +83,7 @@ export function createWaterPass(
     gl.uniform3fv(u.uU, B.u);
     gl.uniform3fv(u.uF, B.f);
     gl.uniform3fv(u.uSun, SUNV);
-    gl.uniform1f(u.uTanF, Math.tan(VFOV / 2));
+    gl.uniform1f(u.uTanF, Math.tan(fov / 2));
     gl.uniform1f(u.uAspect, W / H);
     gl.uniform1f(u.uL, L);
     gl.uniform1f(u.uDepth, DEPTH);

@@ -1,0 +1,73 @@
+// @vitest-environment jsdom
+import { it, expect, vi, beforeEach, afterEach } from "vitest";
+import { mountUI } from "../../src/ui";
+import { bindCinema } from "../../src/ui/cinema";
+import markup from "../../src/ui/controls.html?raw";
+let ui: ReturnType<typeof mountUI>, controller: AbortController;
+const cam = { yaw: 0, pitch: -0.72, h: 1.55, vp: 0, vy: 0 };
+let cinema: ReturnType<typeof bindCinema>;
+function frame(dt: number, drag = false) {
+  return cinema.frame(dt, ui.state, drag, ui.daylight);
+}
+const input = (id: string) => document.getElementById(id) as HTMLInputElement;
+function motion(value: string) {
+  input("motion").value = value;
+  input("motion").dispatchEvent(new Event("change"));
+}
+beforeEach(() => {
+  vi.useFakeTimers();
+  document.body.innerHTML = markup;
+  controller = new AbortController();
+  ui = mountUI(true, false);
+  Object.assign(cam, { yaw: 0, pitch: -0.72, h: 1.55 });
+  cinema = bindCinema(ui.panel, cam, controller.signal);
+  frame(0);
+});
+afterEach(() => {
+  controller.abort();
+  ui.dispose();
+  vi.useRealTimers();
+});
+it("frames the surface, interrupts motion and resets the projection", () => {
+  document.querySelector<HTMLButtonElement>("[data-shot=surface]")!.click();
+  frame(3);
+  expect(cam.h).toBeCloseTo(0.38);
+  cinema.interrupt();
+  cinema.interrupt();
+  motion("pan");
+  frame(1, true);
+  expect(cam.yaw).toBe(0);
+  frame(1);
+  expect(cam.yaw).toBeCloseTo(0.055);
+  cinema.interrupt();
+  input("fov").value = "90";
+  input("fov").dispatchEvent(new Event("input"));
+  expect(frame(1).fov).toBeCloseTo(Math.PI / 2);
+  document.querySelector("form")!.reset();
+  expect(frame(3).fov).toBeCloseTo((64 * Math.PI) / 180);
+  expect(cam.h).toBeCloseTo(1.55);
+});
+it("cycles sky and weather without mutating manual settings", () => {
+  motion("ambient");
+  expect(frame(0.2).sky?.moon).toBe(false);
+  expect(frame(29.8).state.weather.rain).toBeCloseTo(58);
+  expect(frame(60).sky?.moon).toBe(true);
+  expect(ui.state.weather.rain).toBe(0);
+  motion("manual");
+  frame(0.8);
+  expect(frame(2).sky).toBeNull();
+});
+it("eases presets over two seconds", () => {
+  document.querySelector<HTMLButtonElement>("[data-preset=lagoon]")!.click();
+  expect(frame(1).state.density).toBeCloseTo(0.86);
+  expect(frame(1).state.density).toBe(0.72);
+});
+it("never hides an open panel and wakes on activity", () => {
+  input("idle").click();
+  vi.advanceTimersByTime(4001);
+  expect(document.body.classList.contains("idle")).toBe(true);
+  ui.panel.open = true;
+  window.dispatchEvent(new Event("pointermove"));
+  vi.advanceTimersByTime(5000);
+  expect(document.body.classList.contains("idle")).toBe(false);
+});

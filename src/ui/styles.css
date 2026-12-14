@@ -89,62 +89,6 @@ canvas:active {
   z-index: 6;
   pointer-events: none;
 }
-#credit {
-  position: fixed;
-  left: calc(14px + env(safe-area-inset-left, 0px));
-  top: calc(14px + env(safe-area-inset-top, 0px));
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 4px;
-  border-radius: 999px;
-  background: rgba(10, 30, 30, 0.28);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  font:
-    500 12px/1 -apple-system,
-    BlinkMacSystemFont,
-    "SF Pro Text",
-    system-ui,
-    sans-serif;
-  letter-spacing: 0.01em;
-}
-#credit a {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 4px 10px 4px 4px;
-  border-radius: 999px;
-  color: rgba(255, 255, 255, 0.62);
-  text-decoration: none;
-  transition:
-    color 0.2s ease,
-    background 0.2s ease;
-}
-#credit a:hover,
-#credit a:focus-visible {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.08);
-  outline: none;
-}
-#credit img {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  object-fit: cover;
-}
-#credit .wm {
-  height: 15px;
-  width: auto;
-  margin: 0 2px 0 6px;
-  display: block;
-}
-#credit i {
-  width: 1px;
-  height: 14px;
-  background: rgba(255, 255, 255, 0.18);
-}
 @media (prefers-reduced-motion: reduce) {
   #hint {
     transition: none;
@@ -333,14 +277,18 @@ canvas {
 }
 #scene .sections {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(12, 1fr);
   gap: 0;
   background: #00141955;
   border-radius: 13px;
   padding: 3px;
   margin: 14px 0 16px;
 }
+#scene .sections button:nth-child(-n + 4) {
+  grid-column: span 3;
+}
 #scene .sections button {
+  grid-column: span 4;
   background: none;
   color: #c6dedf;
   border: 0;
@@ -422,4 +370,14 @@ body.clean > :not(canvas) {
     font-size: 11px;
     padding-inline: 1px;
   }
+}
+
+body.idle :is(#scene, #hint, #dbg) {
+  visibility: hidden;
+}
+body.idle canvas {
+  cursor: none;
+}
+#camera .pair {
+  margin-bottom: 12px;
 }
