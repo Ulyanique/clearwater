@@ -1,3 +1,4 @@
+import { beds } from "../ui/waterEffects";
 import type { WeatherFrame } from "../simulation/weather";
 import type {
   cameraBasis,
@@ -30,6 +31,7 @@ export function createWaterPass(
     {
       SUNV: manual,
       density,
+      seabed,
       tint,
       caustic,
       clouds,
@@ -57,6 +59,7 @@ export function createWaterPass(
     bindT(2, pebTex);
     bindT(3, ripples.texture);
     const u = pMain.u;
+    gl.uniform1i(u.uBed, beds.indexOf(seabed));
     gl.uniform1f(u.uNight, sky?.night ?? 0);
     gl.uniform1f(u.uMoon, sky?.moon ? 1 : 0);
     gl.uniform1f(u.uPower, sky?.power ?? 1);

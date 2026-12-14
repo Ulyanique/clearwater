@@ -228,14 +228,17 @@ export function start(
       );
       function frame(elapsed: number, dt: number) {
         const t = options.time ?? elapsed;
-        const { state, sky, fov } = cinema.frame(
+        const { state, sky, fov, offset } = cinema.frame(
           loop.frameSeconds,
           ui.state,
           input.dragging,
           ui.daylight,
+          input.drawing,
         );
         if (!input.dragging) advanceCamera(cam);
         const basis = cameraBasis(cam, t, fixed);
+        basis.pos[0] += offset.x;
+        basis.pos[2] += offset.z;
         profiler?.begin();
         profiler?.pass("Ocean FFT");
         try {

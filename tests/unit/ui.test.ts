@@ -232,6 +232,7 @@ it("restores the running sky clock and accepts pre-sky saves", () => {
   delete old.draw;
   delete old.leaves;
   delete old.particles;
+  delete old.seabed;
   delete old.rays;
   delete old.bubbles;
   old.density = 120;
@@ -280,6 +281,7 @@ it("saves and resets water effects", () => {
 });
 it.each([
   { leaves: 101 },
+  { seabed: "invalid" },
   { draw: 1 },
   { rays: 101 },
   { particles: null },
@@ -329,4 +331,15 @@ it("ignores invalid effect parameters independently", () => {
     rays: 0,
     leaves: 0.12,
   });
+});
+it("persists seabed choices and resets to coastal mix", () => {
+  ui.dispose();
+  ui = mountUI(false, false, new URLSearchParams("bed=sand"));
+  expect(ui.state.seabed).toBe("sand");
+  ui.dispose();
+  document.body.innerHTML = markup;
+  ui = mountUI(false, false, new URLSearchParams("bed=unknown"));
+  expect(ui.state.seabed).toBe("sand");
+  document.querySelector("form")!.reset();
+  expect(ui.state.seabed).toBe("mixed");
 });

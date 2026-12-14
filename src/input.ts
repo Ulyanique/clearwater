@@ -79,6 +79,9 @@ export function bindInput(
       { signal },
     );
   return {
+    get drawing() {
+      return !!drag?.drawing;
+    },
     get dragging() {
       return !!drag;
     },

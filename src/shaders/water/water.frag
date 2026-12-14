@@ -60,31 +60,18 @@ void main(){
   for (int i=0;i<2;i++){ fy = -floorDepth(FP.xz); s = (fy - P.y)/tr.y; FP = P + tr*s; }
   s = max(s, 0.0);
 
-  // bottom made of zones: fine pebbles, coarse cobbles, and sand that fills the gaps first
-  float hgt, hgt2;
-  vec3 pf = pebbles(FP.xz, 1.0, hgt);
-  vec3 pc = pebbles(FP.xz.yx*vec2(-1.0,1.0) + 5.3, 1.7, hgt2);
-  float coarse = smoothstep(0.45, 0.62, fbm2(FP.xz*0.21 + 40.0));
-  vec3 alb = mix(pf, pc, coarse); hgt = mix(hgt, hgt2, coarse);
-  float zone = fbm2(FP.xz*0.16 + 3.0) + 0.10*(vnoise(FP.xz*2.5)-0.5);
-  float sandM = smoothstep(hgt + 0.02, hgt + 0.16, (zone - 0.46)*1.6);
-  float marks = 0.5 + 0.5*sin(dot(FP.xz, vec2(0.93, 0.37))*16.0 + 3.0*vnoise(FP.xz*0.8));
-  vec3 sand = vec3(0.60, 0.55, 0.44) * (0.82 + 0.22*vnoise(FP.xz*40.0) + 0.10*marks);
-  sand = sand*sand*1.4; // to linear-ish, matching the texture
-  alb = mix(alb, sand, sandM); hgt = mix(hgt, 0.42 + 0.05*marks, sandM);
-  alb = mix(vec3(dot(alb,vec3(0.3,0.55,0.15))), alb, 0.8) * vec3(1.10, 1.0, 0.86);
-  // large-scale variation: sun-bleached patches, darker weedy hollows, a hint of olive film
-  float big = vnoise(FP.xz*0.45) * 0.65 + vnoise(FP.xz*1.3+3.1) * 0.35;
-  float weed = smoothstep(0.55, 0.85, vnoise(FP.xz*0.32 + 11.0));
-  alb *= mix(0.62, 1.22, big);
-  alb = mix(alb, alb*vec3(0.55, 0.62, 0.40), weed*0.7); alb = mix(vec3(0.30,0.29,0.27), pow(alb, vec3(1.2)), 0.72) * 0.6;
+  float hgt;
+  vec3 alb=bedColor(FP.xz,hgt);
 
   vec3 sunT = refract(-uSun, vec3(0,1,0), 1.0/IOR);
   float Ts = 1.0 - fresnel(uSun.y, IOR);
   float depthHere = max(P.y - FP.y, 0.0);
   // relief: nudge caustic lookup by pseudo height along the sun path; darken gaps a little
   vec2 cuv = (FP.xz - uCausShift + sunT.xz/(-sunT.y)*(hgt-0.35)*0.05)/uL;
+  // Reproject the reference caustics plane to the local bottom depth.
+  if(uBed!=0) cuv+=sunT.xz*(uDepth+FP.y)/(-sunT.y*uL);
   vec3 caus = texture(uCaus, cuv, 1.0).rgb;
+  if(uBed==1) caus=mix(vec3(1.0),caus,.64);
   // touch ripples focus light too: first-order lensing from the local curvature where the sun ray entered
   vec2 S = FP.xz - sunT.xz*depthHere/(-sunT.y);
   float lap = texture(uRip, (S - uRipCenter)/uRipSize + 0.5).a;
@@ -93,6 +80,13 @@ void main(){
   if (uCaustic != 1.0) caus = max(vec3(0.), mix(vec3(1.), caus, uCaustic));
   vec3 SIG_T = (SIG_A + SIG_S) * uDensity * mix(vec3(1.),vec3(2.0,0.82,0.54),uTint);
   vec3 Esun = SUN * Ts * exp(-SIG_T*depthHere/(-sunT.y)) * caus * (-sunT.y) * mix(0.75, 1.0, ao);
+  if(uBed!=0){
+    // Orient direct lighting to the same relief used for ray intersection.
+    vec2 e=vec2(0.012,0.0);
+    float d=floorDepth(FP.xz);
+    vec3 bedN=normalize(vec3(floorDepth(FP.xz+e)-d,e.x,floorDepth(FP.xz+e.yx)-d));
+    Esun*=max(0.0,dot(bedN,-sunT))/(-sunT.y);
+  }
   vec3 skyIrr = vec3(0.62, 0.70, 0.78) * PI * 0.22;
   skyIrr *= mix(vec3(1.0),vec3(0.016,0.037,0.082),uNight);
   skyIrr *= 1.0-0.38*uRain;

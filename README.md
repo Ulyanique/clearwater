@@ -125,3 +125,9 @@ All sounds use locally generated noise, filters and oscillators. No audio files 
 Open **Scene → Camera**. Choose Surface, Overhead, Horizon or Classic for a smooth change of height and pitch, or set vertical field of view from 35° to 95° (default 64°). The same projection is used for ripple picking. Panorama turns slowly; Ambient also varies height, pitch, daylight (120-second cycle) and weather between clear and rain. Ambient temporarily overrides sky and weather without overwriting the manual setup. A normal press on the canvas returns control to you. Drawing gestures pause the camera instead.
 
 Scene and weather presets ease into their new values over two seconds. Enable **Hide UI when idle** and close the panel to hide controls after four seconds. Move the pointer, touch the screen or press a key to wake them. Camera controls are session-only. Reset scene restores the classic camera and disables idle hiding.
+
+### Seabed and camera travel
+
+**Scene → Water → Seabed** chooses the original Coastal mix (`?bed=mixed`), shallow Rippled sand (`?bed=sand`), River stones (`?bed=river`) or Fractured rock (`?bed=rock`). The new beds use world-space relief for the refracted ray intersection and direct light orientation. Caustics are reprojected from the reference plane to local depth, not retraced per stone. The selection persists in scene JSON; older saves default to Coastal mix.
+
+Use **W/S** to move forward/back and **A/D** to strafe relative to the viewing direction. Drag to turn while moving. Speed eases in and out, up to 1.35 m/s in manual mode. **Scene → Camera → Glide** travels along a slow curved path without a keyboard; Ambient also drifts. Drawing pauses travel. Reset scene returns to the starting position. Try `?bed=sand&pitch=-1.08`, then enable Glide to watch light move over the ridges.

@@ -1,3 +1,4 @@
+import { bindTravel } from "./travel";
 import type { moveCamera } from "../camera";
 import type { mountUI } from "./index";
 import { daylight } from "../lighting/daylight";
@@ -44,6 +45,7 @@ export function bindCinema(
   cam: Camera,
   signal: AbortSignal,
 ) {
+  const travel = bindTravel(signal);
   const field = (id: string) =>
     panel.querySelector<HTMLInputElement>("#" + id)!;
   const fov = field("fov"),
@@ -120,6 +122,7 @@ export function bindCinema(
       transition();
       target = shots.classic;
       cam.yaw = 0;
+      travel.reset();
       fov.value = "64";
       refresh();
       idle.checked = false;
@@ -132,6 +135,7 @@ export function bindCinema(
     state: State,
     dragging: boolean,
     sampleSky: (dt: number) => ReturnType<typeof daylight> | null,
+    drawing = dragging && state.draw,
   ) {
     if (!dragging) clock += dt;
     const ambient = mode.value === "ambient";
@@ -146,7 +150,8 @@ export function bindCinema(
       target = [1.7 + 1.25 * Math.sin(phase), -0.71 + 0.65 * Math.cos(phase)];
     }
     if (!dragging) {
-      if (mode.value !== "manual") cam.yaw += dt * 0.055;
+      if (mode.value !== "manual")
+        cam.yaw += dt * (mode.value === "glide" ? 0.11 : 0.055);
       if (target) {
         const k = 1 - Math.exp(-dt * 2.6);
         cam.h = mix(cam.h, target[0], k);
@@ -172,6 +177,11 @@ export function bindCinema(
     return {
       state,
       sky,
+      offset: travel.step(
+        drawing ? 0 : dt,
+        cam.yaw,
+        ambient ? 0.14 : mode.value === "glide" ? 0.42 : 0,
+      ),
       fov: (fov.valueAsNumber * Math.PI) / 180,
     };
   }

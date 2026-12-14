@@ -38,6 +38,14 @@
       </button>
     </div>
     <section id="water">
+      <label
+        >Seabed<select id="seabed">
+          <option value="mixed">Coastal mix</option>
+          <option value="sand">Rippled sand</option>
+          <option value="river">River stones</option>
+          <option value="rock">Fractured rock</option>
+        </select></label
+      >
       <label for="density"
         >Water density<output></output
         ><input
@@ -228,10 +236,12 @@
       <label
         >Camera motion<select id="motion">
           <option value="manual">Manual</option>
+          <option value="glide">Glide</option>
           <option value="pan">Panorama</option>
           <option value="ambient">Ambient</option>
         </select></label
       >
+      <p>W / S · forward / back &nbsp; A / D · sideways</p>
       <div class="pair">
         <button type="button" data-shot="surface">Surface</button
         ><button type="button" data-shot="overhead">Overhead</button>

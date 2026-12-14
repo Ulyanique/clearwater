@@ -441,6 +441,14 @@ body.idle canvas {
       </button>
     </div>
     <section id="water">
+      <label
+        >Seabed<select id="seabed">
+          <option value="mixed">Coastal mix</option>
+          <option value="sand">Rippled sand</option>
+          <option value="river">River stones</option>
+          <option value="rock">Fractured rock</option>
+        </select></label
+      >
       <label for="density"
         >Water density<output></output
         ><input
@@ -631,10 +639,12 @@ body.idle canvas {
       <label
         >Camera motion<select id="motion">
           <option value="manual">Manual</option>
+          <option value="glide">Glide</option>
           <option value="pan">Panorama</option>
           <option value="ambient">Ambient</option>
         </select></label
       >
+      <p>W / S · forward / back &nbsp; A / D · sideways</p>
       <div class="pair">
         <button type="button" data-shot="surface">Surface</button
         ><button type="button" data-shot="overhead">Overhead</button>
@@ -806,6 +816,49 @@ var Clearwater = (() => {
     shaders: () => shaders
   });
 
+  // src/ui/travel.ts
+  function bindTravel(signal) {
+    const held = /* @__PURE__ */ new Set();
+    let x = 0, z = 0, vx = 0, vz = 0;
+    function stop() {
+      held.clear();
+      vx = vz = 0;
+    }
+    window.addEventListener(
+      "keydown",
+      (e) => {
+        if (e.altKey || e.metaKey || e.ctrlKey || !["KeyW", "KeyA", "KeyS", "KeyD"].includes(e.code) || e.target instanceof Element && e.target.matches("input,select,textarea,[contenteditable]"))
+          return;
+        held.add(e.code);
+      },
+      { signal }
+    );
+    window.addEventListener("keyup", (e) => held.delete(e.code), { signal });
+    window.addEventListener("blur", stop, { signal });
+    document.addEventListener("visibilitychange", stop, { signal });
+    return {
+      reset() {
+        stop();
+        x = z = 0;
+      },
+      step(seconds, yaw, cruise) {
+        const dt = Math.min(seconds, 0.2);
+        const side = Number(held.has("KeyD")) - Number(held.has("KeyA"));
+        const ahead = Number(held.has("KeyW")) - Number(held.has("KeyS"));
+        const speed = 1.35 / Math.max(1, Math.hypot(side, ahead));
+        const forward = ahead * speed + cruise, right = side * speed;
+        const dx = Math.sin(yaw) * forward + Math.cos(yaw) * right;
+        const dz = -Math.cos(yaw) * forward + Math.sin(yaw) * right;
+        const k = 1 - Math.exp(-5 * dt);
+        x += dx * dt + (vx - dx) * k / 5;
+        z += dz * dt + (vz - dz) * k / 5;
+        vx += (dx - vx) * k;
+        vz += (dz - vz) * k;
+        return { x, z };
+      }
+    };
+  }
+
   // src/vector.ts
   function direction(yaw, pitch) {
     return [
@@ -937,6 +990,7 @@ var Clearwater = (() => {
     return state;
   }
   function bindCinema(panel, cam, signal) {
+    const travel = bindTravel(signal);
     const field = (id) => panel.querySelector("#" + id);
     const fov = field("fov"), idle = field("idle"), mode = panel.querySelector("#motion");
     let target, clock = 0, elapsed = 0, previous, from;
@@ -1005,6 +1059,7 @@ var Clearwater = (() => {
         transition();
         target = shots.classic;
         cam.yaw = 0;
+        travel.reset();
         fov.value = "64";
         refresh();
         idle.checked = false;
@@ -1012,7 +1067,7 @@ var Clearwater = (() => {
       },
       { signal }
     );
-    function frame(dt, state, dragging, sampleSky) {
+    function frame(dt, state, dragging, sampleSky, drawing = dragging && state.draw) {
       if (!dragging) clock += dt;
       const ambient = mode.value === "ambient";
       if (ambient) {
@@ -1026,7 +1081,8 @@ var Clearwater = (() => {
         target = [1.7 + 1.25 * Math.sin(phase), -0.71 + 0.65 * Math.cos(phase)];
       }
       if (!dragging) {
-        if (mode.value !== "manual") cam.yaw += dt * 0.055;
+        if (mode.value !== "manual")
+          cam.yaw += dt * (mode.value === "glide" ? 0.11 : 0.055);
         if (target) {
           const k = 1 - Math.exp(-dt * 2.6);
           cam.h = mix(cam.h, target[0], k);
@@ -1052,6 +1108,11 @@ var Clearwater = (() => {
       return {
         state,
         sky,
+        offset: travel.step(
+          drawing ? 0 : dt,
+          cam.yaw,
+          ambient ? 0.14 : mode.value === "glide" ? 0.42 : 0
+        ),
         fov: fov.valueAsNumber * Math.PI / 180
       };
     }
@@ -1385,6 +1446,9 @@ var Clearwater = (() => {
         { signal }
       );
     return {
+      get drawing() {
+        return !!drag?.drawing;
+      },
       get dragging() {
         return !!drag;
       },
@@ -1733,13 +1797,13 @@ ${excerpt}`);
   var sampling_default = "vec4 texBS(sampler2D t, vec2 uv){ // cubic B-spline filtering in 4 bilinear taps: smooth slopes -> smooth highlights\n  vec2 ts = vec2(textureSize(t,0)); vec2 p = uv*ts - 0.5; vec2 f = fract(p); p = floor(p);\n  vec2 f2 = f*f, f3 = f2*f;\n  vec2 w0 = (-f3 + 3.0*f2 - 3.0*f + 1.0)/6.0, w1 = (3.0*f3 - 6.0*f2 + 4.0)/6.0;\n  vec2 w2 = (-3.0*f3 + 3.0*f2 + 3.0*f + 1.0)/6.0, w3 = f3/6.0;\n  vec2 g0 = w0+w1, g1 = w2+w3; vec2 h0 = (w1/g0 - 0.5 + p)/ts, h1 = (w3/g1 + 1.5 + p)/ts;\n  return (texture(t, vec2(h0.x,h0.y))*g0.x + texture(t, vec2(h1.x,h0.y))*g1.x)*g0.y\n       + (texture(t, vec2(h0.x,h1.y))*g0.x + texture(t, vec2(h1.x,h1.y))*g1.x)*g1.y;\n}\n";
 
   // src/shaders/water/seabed.glsl?raw
-  var seabed_default = "float floorDepth(vec2 xz){\n  // shelving bottom: shallow near the shore behind the viewer, deeper toward open water\n  float shelf = 0.95 + 0.17*clamp(-xz.y + 1.5, 0.0, 14.0);\n  return shelf + 0.30*(vnoise(xz*0.22)-0.5) + 0.10*(vnoise(xz*0.9+7.0)-0.5);\n}\nvec3 pebbles(vec2 x, float sc, out float hgt){\n  vec2 uv = x / (vec2(0.78, 0.78)*sc);\n  vec2 dx = dFdx(uv), dy = dFdy(uv);\n  float k = vnoise(x*0.85);\n  float l = k*8.0; float ia = floor(l), f = fract(l);\n  vec2 oa = sin(vec2(3.0,7.0)*ia), ob = sin(vec2(3.0,7.0)*(ia+1.0));\n  vec3 a = textureGrad(uPeb, uv+oa, dx, dy).rgb, b = textureGrad(uPeb, uv+ob, dx, dy).rgb;\n  float s = dot(a-b, vec3(1));\n  float m = smoothstep(0.2, 0.8, f - 0.1*s);\n  // coarse luminance as pseudo-height (pale stone tops, dark gaps)\n  vec3 ca = textureGrad(uPeb, uv+oa, dx*6.0, dy*6.0).rgb, cb = textureGrad(uPeb, uv+ob, dx*6.0, dy*6.0).rgb;\n  hgt = dot(mix(ca,cb,m), vec3(0.3,0.55,0.15));\n  return mix(a, b, m);\n}\n";
+  var seabed_default = "uniform int uBed;\n// Metres in world space: current-aligned ripples and faulted stone shelves.\nfloat sandWave(vec2 p){\n  float phase=dot(p,vec2(10.0,23.0))+4.0*vnoise(p*1.35)+1.8*sin(p.x*2.3);\n  return sin(phase)+0.18*sin(phase*2.0+0.7);\n}\nfloat fracture(vec2 p){\n  vec2 q=mat2(.85,.53,-.53,.85)*p;\n  q+=0.28*vec2(vnoise(p*1.2),vnoise(p*1.6))+0.035*vnoise(p*9.);\n  vec2 seam=abs(fract(q*vec2(.72,1.65)+0.15*sin(q.yx*3.0))-.5);\n  float fault=min(seam.x,seam.y+.14*smoothstep(.38,.7,vnoise(p*1.27)));\n  return 1.0-smoothstep(.0,.060,fault);\n}\nfloat bedRelief(vec2 p){\n  if(uBed==1)return .018*sandWave(p)+.07*vnoise(p*.85)-.32;\n  if(uBed==2)return .095*vnoise(p*3.4)+.04*vnoise(p*7.0);\n  if(uBed==3)return .33*(vnoise(p*1.5)-.5)+.021*fracture(p);\n  return 0.0;\n}\nfloat floorDepth(vec2 xz){\n  // shelving bottom: shallow near the shore behind the viewer, deeper toward open water\n  float shelf = 0.95 + 0.17*clamp(-xz.y + 1.5, 0.0, 14.0);\n  shelf += bedRelief(xz);\n  return shelf + 0.30*(vnoise(xz*0.22)-0.5) + 0.10*(vnoise(xz*0.9+7.0)-0.5);\n}\nvec3 pebbles(vec2 x, float sc, out float hgt){\n  vec2 uv = x / (vec2(0.78, 0.78)*sc);\n  vec2 dx = dFdx(uv), dy = dFdy(uv);\n  float k = vnoise(x*0.85);\n  float l = k*8.0; float ia = floor(l), f = fract(l);\n  vec2 oa = sin(vec2(3.0,7.0)*ia), ob = sin(vec2(3.0,7.0)*(ia+1.0));\n  vec3 a = textureGrad(uPeb, uv+oa, dx, dy).rgb, b = textureGrad(uPeb, uv+ob, dx, dy).rgb;\n  float s = dot(a-b, vec3(1));\n  float m = smoothstep(0.2, 0.8, f - 0.1*s);\n  // coarse luminance as pseudo-height (pale stone tops, dark gaps)\n  vec3 ca = textureGrad(uPeb, uv+oa, dx*6.0, dy*6.0).rgb, cb = textureGrad(uPeb, uv+ob, dx*6.0, dy*6.0).rgb;\n  hgt = dot(mix(ca,cb,m), vec3(0.3,0.55,0.15));\n  return mix(a, b, m);\n}\n\nvec3 coastalMix(vec2 p,out float hgt){\n  // bottom made of zones: fine pebbles, coarse cobbles, and sand that fills the gaps first\n  float hgt2;\n  vec3 pf = pebbles(p, 1.0, hgt);\n  vec3 pc = pebbles(p.yx*vec2(-1.0,1.0) + 5.3, 1.7, hgt2);\n  float coarse = smoothstep(0.45, 0.62, fbm2(p*0.21 + 40.0));\n  vec3 alb = mix(pf, pc, coarse); hgt = mix(hgt, hgt2, coarse);\n  float zone = fbm2(p*0.16 + 3.0) + 0.10*(vnoise(p*2.5)-0.5);\n  float sandM = smoothstep(hgt + 0.02, hgt + 0.16, (zone - 0.46)*1.6);\n  float marks = 0.5 + 0.5*sin(dot(p, vec2(0.93, 0.37))*16.0 + 3.0*vnoise(p*0.8));\n  vec3 sand = vec3(0.60, 0.55, 0.44) * (0.82 + 0.22*vnoise(p*40.0) + 0.10*marks);\n  sand = sand*sand*1.4; // to linear-ish, matching the texture\n  alb = mix(alb, sand, sandM); hgt = mix(hgt, 0.42 + 0.05*marks, sandM);\n  alb = mix(vec3(dot(alb,vec3(0.3,0.55,0.15))), alb, 0.8) * vec3(1.10, 1.0, 0.86);\n  // large-scale variation: sun-bleached patches, darker weedy hollows, a hint of olive film\n  float big = vnoise(p*0.45) * 0.65 + vnoise(p*1.3+3.1) * 0.35;\n  float weed = smoothstep(0.55, 0.85, vnoise(p*0.32 + 11.0));\n  alb *= mix(0.62, 1.22, big);\n  alb = mix(alb, alb*vec3(0.55, 0.62, 0.40), weed*0.7); alb = mix(vec3(0.30,0.29,0.27), pow(alb, vec3(1.2)), 0.72) * 0.6;\n\n  return alb;\n}\nvec3 bedColor(vec2 p,out float hgt){\n  if(uBed==0)return coastalMix(p,hgt);\n  if(uBed==1){\n    float wave=sandWave(p);\n    float grain=vnoise(p*85.0);\n    float fine=1.0-smoothstep(.005,.03,length(fwidth(p)));\n    float silt=fbm2(p*.56);\n    hgt=.44-.11*wave;\n    return mix(vec3(.35,.245,.135),vec3(.73,.63,.44),silt)*(.95-.14*wave+fine*.38*(grain-.5));\n  }\n  if(uBed==2){\n    float h2;\n    vec3 stones=pebbles(p,2.8,hgt);\n    vec3 gravel=pebbles(p.yx+2.5,.65,h2);\n    float fill=smoothstep(.12,.37,hgt+.16*(vnoise(p*1.8)-.5));\n    hgt=mix(h2*.48,hgt,fill);\n    return mix(gravel,stones,fill)*mix(vec3(.58,.6,.56),vec3(.28,.39,.19),smoothstep(.53,.76,fbm2(p*1.2)));\n  }\n  float gap=fracture(p);\n  float mineral=fbm2(p*4.0);\n  float veins=1.0-smoothstep(.0,.035,abs(fbm2(p*2.1)-.53));\n  hgt=.48-.39*gap;\n  return (mix(vec3(.044,.045,.052),vec3(.27,.235,.19),mineral)+.08*veins)*(.95-.68*gap)*(.82+.36*vnoise(p*50.));\n}\n";
 
   // src/shaders/water/fresnel.glsl?raw
   var fresnel_default = "float fresnel(float ci, float n){\n  ci = clamp(ci, 0.0, 1.0);\n  float st2 = (1.0-ci*ci)/(n*n); if (st2 >= 1.0) return 1.0;\n  float ct = sqrt(1.0-st2);\n  float rs = (ci - n*ct)/(ci + n*ct), rp = (n*ci - ct)/(n*ci + ct);\n  return 0.5*(rs*rs + rp*rp);\n}\n";
 
   // src/shaders/water/water.frag?raw
-  var water_default = "uniform float uTint, uCaustic;\nvoid main(){\n  vec3 SUN = DAYLIGHT * mix(vec3(1.12, 0.62, 0.36), vec3(1.), smoothstep(0.14,0.47,uSun.y));\n  SUN = mix(SUN,vec3(0.035,0.065,0.135),uMoon)*uPower;\n  if(uClouds>0.0) SUN*=1.0-0.86*cloudLayer(uSun);\n  SUN *= 1.0-0.80*uRain;\n  vec2 ndc = vUv*2.0-1.0;\n  vec3 rd = normalize(uF + ndc.x*uAspect*uTanF*uR + ndc.y*uTanF*uU);\n  vec3 wd = rd; wd.y = min(wd.y, -0.0015); wd = normalize(wd);\n\n  // ---- surface intersection (height field, fixed-point) ----\n  float t = -uCam.y / wd.y;\n  vec2 xz; vec4 A; vec4 B; vec4 R;\n  const mat2 M = mat2(0.8, -0.6, 0.6, 0.8);\n  const float SC = 0.41, WB = 0.10;\n  float hsum = 0.0;\n  for (int i=0;i<3;i++){\n    xz = uCam.xz + wd.xz*t;\n    A = texture(uSurf, xz/uL);\n    B = texture(uSurf, (M*xz)/(uL*SC) + 0.37);\n    vec2 ruv = (xz - uRipCenter)/uRipSize + 0.5;\n    R = texture(uRip, ruv);\n    hsum = A.x + WB*SC*B.x + R.x;\n    t = (hsum - uCam.y) / wd.y;\n  }\n  vec3 P = uCam + wd*t;\n  A = texBS(uSurf, P.xz/uL);\n  B = texBS(uSurf, (M*P.xz)/(uL*SC) + 0.37);\n  vec2 slope = A.yz + WB*(transpose(M)*B.yz) + R.yz;\n  const mat2 M2 = mat2(0.28, 0.96, -0.96, 0.28);\n  vec4 Cm = texture(uSurf, (M2*P.xz)/(uL*0.13) + 0.71);\n  slope += 0.13*exp(-t*0.18)*(transpose(M2)*Cm.yz);\n  float var = max(A.w - dot(A.yz,A.yz), 0.0) + WB*WB*max(B.w - dot(B.yz,B.yz), 0.0);\n  vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));\n  float dist = t;\n\n  vec3 v = -wd;\n  float nv = dot(n, v);\n  if (nv < 0.02) { n = normalize(n + v*(0.02-nv)); nv = dot(n,v); }\n  float F = fresnel(nv, IOR);\n\n  // ---- reflection ----\n  vec3 rr = reflect(wd, n); rr.y = abs(rr.y);\n  vec3 refl = sky(rr) * 1.25;\n\n  // sun glints: GGX with slope-variance widening (LEAN-style)\n  float a2 = 0.00012 + 1.2*var;\n  vec3 h = normalize(v + uSun);\n  float nh = max(dot(n,h),0.0), nl = max(dot(n,uSun),0.0);\n  float c2 = max(nh*nh, 1e-4); float tan2 = (1.0-c2)/c2;\n  float D = exp(-tan2/a2)/(PI*a2*c2*c2);             // Beckmann: no long GGX tail, crisp glints\n  float Vis = 0.5/(nl*sqrt(nv*nv*(1.0-a2)+a2) + nv*sqrt(nl*nl*(1.0-a2)+a2) + 1e-5);\n  float Fh = fresnel(max(dot(h,v),0.0), IOR);\n  vec3 spec = SUN * min(D*Vis*Fh*nl, 12000.0);\n\n  // ---- refraction / underwater ----\n  vec3 tr = refract(wd, n, 1.0/IOR);\n  float fy = -floorDepth(P.xz);\n  float s = (fy - P.y)/tr.y; vec3 FP = P + tr*s;\n  for (int i=0;i<2;i++){ fy = -floorDepth(FP.xz); s = (fy - P.y)/tr.y; FP = P + tr*s; }\n  s = max(s, 0.0);\n\n  // bottom made of zones: fine pebbles, coarse cobbles, and sand that fills the gaps first\n  float hgt, hgt2;\n  vec3 pf = pebbles(FP.xz, 1.0, hgt);\n  vec3 pc = pebbles(FP.xz.yx*vec2(-1.0,1.0) + 5.3, 1.7, hgt2);\n  float coarse = smoothstep(0.45, 0.62, fbm2(FP.xz*0.21 + 40.0));\n  vec3 alb = mix(pf, pc, coarse); hgt = mix(hgt, hgt2, coarse);\n  float zone = fbm2(FP.xz*0.16 + 3.0) + 0.10*(vnoise(FP.xz*2.5)-0.5);\n  float sandM = smoothstep(hgt + 0.02, hgt + 0.16, (zone - 0.46)*1.6);\n  float marks = 0.5 + 0.5*sin(dot(FP.xz, vec2(0.93, 0.37))*16.0 + 3.0*vnoise(FP.xz*0.8));\n  vec3 sand = vec3(0.60, 0.55, 0.44) * (0.82 + 0.22*vnoise(FP.xz*40.0) + 0.10*marks);\n  sand = sand*sand*1.4; // to linear-ish, matching the texture\n  alb = mix(alb, sand, sandM); hgt = mix(hgt, 0.42 + 0.05*marks, sandM);\n  alb = mix(vec3(dot(alb,vec3(0.3,0.55,0.15))), alb, 0.8) * vec3(1.10, 1.0, 0.86);\n  // large-scale variation: sun-bleached patches, darker weedy hollows, a hint of olive film\n  float big = vnoise(FP.xz*0.45) * 0.65 + vnoise(FP.xz*1.3+3.1) * 0.35;\n  float weed = smoothstep(0.55, 0.85, vnoise(FP.xz*0.32 + 11.0));\n  alb *= mix(0.62, 1.22, big);\n  alb = mix(alb, alb*vec3(0.55, 0.62, 0.40), weed*0.7); alb = mix(vec3(0.30,0.29,0.27), pow(alb, vec3(1.2)), 0.72) * 0.6;\n\n  vec3 sunT = refract(-uSun, vec3(0,1,0), 1.0/IOR);\n  float Ts = 1.0 - fresnel(uSun.y, IOR);\n  float depthHere = max(P.y - FP.y, 0.0);\n  // relief: nudge caustic lookup by pseudo height along the sun path; darken gaps a little\n  vec2 cuv = (FP.xz - uCausShift + sunT.xz/(-sunT.y)*(hgt-0.35)*0.05)/uL;\n  vec3 caus = texture(uCaus, cuv, 1.0).rgb;\n  // touch ripples focus light too: first-order lensing from the local curvature where the sun ray entered\n  vec2 S = FP.xz - sunT.xz*depthHere/(-sunT.y);\n  float lap = texture(uRip, (S - uRipCenter)/uRipSize + 0.5).a;\n  caus *= clamp(1.0/(1.0 + 0.12*depthHere*lap), 0.45, 3.0);\n  float ao = mix(0.55, 1.0, smoothstep(0.08, 0.42, hgt));\n  if (uCaustic != 1.0) caus = max(vec3(0.), mix(vec3(1.), caus, uCaustic));\n  vec3 SIG_T = (SIG_A + SIG_S) * uDensity * mix(vec3(1.),vec3(2.0,0.82,0.54),uTint);\n  vec3 Esun = SUN * Ts * exp(-SIG_T*depthHere/(-sunT.y)) * caus * (-sunT.y) * mix(0.75, 1.0, ao);\n  vec3 skyIrr = vec3(0.62, 0.70, 0.78) * PI * 0.22;\n  skyIrr *= mix(vec3(1.0),vec3(0.016,0.037,0.082),uNight);\n  skyIrr *= 1.0-0.38*uRain;\n  skyIrr += uFlash*vec3(0.5,0.6,0.85);\n  vec3 Esky = skyIrr * exp(-(SIG_A + 0.4*SIG_S)*depthHere*1.25) * ao;\n  vec3 Lfloor = alb/PI * (Esun + Esky);\n\n  vec3 Tv = exp(-SIG_T*s);\n  float cosS = dot(sunT, -tr);\n  float g = 0.8; float ph = (1.0-g*g)/(4.0*PI*pow(1.0+g*g-2.0*g*cosS, 1.5));\n  vec3 Lmid = SUN*Ts*exp(-SIG_T*depthHere*0.5/(-sunT.y))*(ph+0.02) + skyIrr*exp(-SIG_A*depthHere*0.6)/(4.0*PI);\n  vec3 Lin = SIG_S/SIG_T * Lmid * (1.0 - Tv) * 3.2;\n  vec3 under = Lfloor*Tv + Lin;\n  under=suspended(under,P,tr,s,SIG_T,SUN,Ts);\n  if(uRays>0.0 && uNight<1.0) under+=shafts(P,tr,s,sunT,SIG_T)*SUN*Ts*(1.0-uNight);\n  if(uBubbles>0.0) under=bubbles(under,P,tr,s,SIG_T,SUN*Ts+skyIrr);\n\n  vec3 col = F*refl + (1.0-F)*under + spec;\n\n  if(uLeaves>0.0 && dist<7.0) col=floatLeaves(col,P.xz,slope,dist,SUN,skyIrr);\n\n  // distant haze over the water\n  float haze = 1.0 - exp(-dist*0.004);\n  float muh = max(dot(normalize(vec3(wd.x,0.0,wd.z)), uSun), 0.0);\n  vec3 hazeC = vec3(0.60, 0.71, 0.82) + vec3(1.0,0.86,0.66)*(0.22*pow(muh,6.0)+0.3*pow(muh,64.0));\n  hazeC=mix(hazeC,vec3(0.027,0.053,0.115),uNight);\n  col = mix(col, hazeC*0.95, haze*0.8);\n\n  // sky above horizon\n  vec3 skyc = sky(rd);\n  float mu = dot(rd, uSun);\n  skyc += (1.0-uMoon)*SUN*18.0*smoothstep(0.99996, 0.999985, mu);\n  float hz = smoothstep(-0.0005, 0.0015, rd.y);\n  col = mix(col, skyc, hz);\n\n  if(uRain+uFog+uFlash>0.0) col=weatherColor(col,rd,dist,hz);\n  o = vec4(max(col, 0.0), 1.0);\n}\n";
+  var water_default = "uniform float uTint, uCaustic;\nvoid main(){\n  vec3 SUN = DAYLIGHT * mix(vec3(1.12, 0.62, 0.36), vec3(1.), smoothstep(0.14,0.47,uSun.y));\n  SUN = mix(SUN,vec3(0.035,0.065,0.135),uMoon)*uPower;\n  if(uClouds>0.0) SUN*=1.0-0.86*cloudLayer(uSun);\n  SUN *= 1.0-0.80*uRain;\n  vec2 ndc = vUv*2.0-1.0;\n  vec3 rd = normalize(uF + ndc.x*uAspect*uTanF*uR + ndc.y*uTanF*uU);\n  vec3 wd = rd; wd.y = min(wd.y, -0.0015); wd = normalize(wd);\n\n  // ---- surface intersection (height field, fixed-point) ----\n  float t = -uCam.y / wd.y;\n  vec2 xz; vec4 A; vec4 B; vec4 R;\n  const mat2 M = mat2(0.8, -0.6, 0.6, 0.8);\n  const float SC = 0.41, WB = 0.10;\n  float hsum = 0.0;\n  for (int i=0;i<3;i++){\n    xz = uCam.xz + wd.xz*t;\n    A = texture(uSurf, xz/uL);\n    B = texture(uSurf, (M*xz)/(uL*SC) + 0.37);\n    vec2 ruv = (xz - uRipCenter)/uRipSize + 0.5;\n    R = texture(uRip, ruv);\n    hsum = A.x + WB*SC*B.x + R.x;\n    t = (hsum - uCam.y) / wd.y;\n  }\n  vec3 P = uCam + wd*t;\n  A = texBS(uSurf, P.xz/uL);\n  B = texBS(uSurf, (M*P.xz)/(uL*SC) + 0.37);\n  vec2 slope = A.yz + WB*(transpose(M)*B.yz) + R.yz;\n  const mat2 M2 = mat2(0.28, 0.96, -0.96, 0.28);\n  vec4 Cm = texture(uSurf, (M2*P.xz)/(uL*0.13) + 0.71);\n  slope += 0.13*exp(-t*0.18)*(transpose(M2)*Cm.yz);\n  float var = max(A.w - dot(A.yz,A.yz), 0.0) + WB*WB*max(B.w - dot(B.yz,B.yz), 0.0);\n  vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));\n  float dist = t;\n\n  vec3 v = -wd;\n  float nv = dot(n, v);\n  if (nv < 0.02) { n = normalize(n + v*(0.02-nv)); nv = dot(n,v); }\n  float F = fresnel(nv, IOR);\n\n  // ---- reflection ----\n  vec3 rr = reflect(wd, n); rr.y = abs(rr.y);\n  vec3 refl = sky(rr) * 1.25;\n\n  // sun glints: GGX with slope-variance widening (LEAN-style)\n  float a2 = 0.00012 + 1.2*var;\n  vec3 h = normalize(v + uSun);\n  float nh = max(dot(n,h),0.0), nl = max(dot(n,uSun),0.0);\n  float c2 = max(nh*nh, 1e-4); float tan2 = (1.0-c2)/c2;\n  float D = exp(-tan2/a2)/(PI*a2*c2*c2);             // Beckmann: no long GGX tail, crisp glints\n  float Vis = 0.5/(nl*sqrt(nv*nv*(1.0-a2)+a2) + nv*sqrt(nl*nl*(1.0-a2)+a2) + 1e-5);\n  float Fh = fresnel(max(dot(h,v),0.0), IOR);\n  vec3 spec = SUN * min(D*Vis*Fh*nl, 12000.0);\n\n  // ---- refraction / underwater ----\n  vec3 tr = refract(wd, n, 1.0/IOR);\n  float fy = -floorDepth(P.xz);\n  float s = (fy - P.y)/tr.y; vec3 FP = P + tr*s;\n  for (int i=0;i<2;i++){ fy = -floorDepth(FP.xz); s = (fy - P.y)/tr.y; FP = P + tr*s; }\n  s = max(s, 0.0);\n\n  float hgt;\n  vec3 alb=bedColor(FP.xz,hgt);\n\n  vec3 sunT = refract(-uSun, vec3(0,1,0), 1.0/IOR);\n  float Ts = 1.0 - fresnel(uSun.y, IOR);\n  float depthHere = max(P.y - FP.y, 0.0);\n  // relief: nudge caustic lookup by pseudo height along the sun path; darken gaps a little\n  vec2 cuv = (FP.xz - uCausShift + sunT.xz/(-sunT.y)*(hgt-0.35)*0.05)/uL;\n  // Reproject the reference caustics plane to the local bottom depth.\n  if(uBed!=0) cuv+=sunT.xz*(uDepth+FP.y)/(-sunT.y*uL);\n  vec3 caus = texture(uCaus, cuv, 1.0).rgb;\n  if(uBed==1) caus=mix(vec3(1.0),caus,.64);\n  // touch ripples focus light too: first-order lensing from the local curvature where the sun ray entered\n  vec2 S = FP.xz - sunT.xz*depthHere/(-sunT.y);\n  float lap = texture(uRip, (S - uRipCenter)/uRipSize + 0.5).a;\n  caus *= clamp(1.0/(1.0 + 0.12*depthHere*lap), 0.45, 3.0);\n  float ao = mix(0.55, 1.0, smoothstep(0.08, 0.42, hgt));\n  if (uCaustic != 1.0) caus = max(vec3(0.), mix(vec3(1.), caus, uCaustic));\n  vec3 SIG_T = (SIG_A + SIG_S) * uDensity * mix(vec3(1.),vec3(2.0,0.82,0.54),uTint);\n  vec3 Esun = SUN * Ts * exp(-SIG_T*depthHere/(-sunT.y)) * caus * (-sunT.y) * mix(0.75, 1.0, ao);\n  if(uBed!=0){\n    // Orient direct lighting to the same relief used for ray intersection.\n    vec2 e=vec2(0.012,0.0);\n    float d=floorDepth(FP.xz);\n    vec3 bedN=normalize(vec3(floorDepth(FP.xz+e)-d,e.x,floorDepth(FP.xz+e.yx)-d));\n    Esun*=max(0.0,dot(bedN,-sunT))/(-sunT.y);\n  }\n  vec3 skyIrr = vec3(0.62, 0.70, 0.78) * PI * 0.22;\n  skyIrr *= mix(vec3(1.0),vec3(0.016,0.037,0.082),uNight);\n  skyIrr *= 1.0-0.38*uRain;\n  skyIrr += uFlash*vec3(0.5,0.6,0.85);\n  vec3 Esky = skyIrr * exp(-(SIG_A + 0.4*SIG_S)*depthHere*1.25) * ao;\n  vec3 Lfloor = alb/PI * (Esun + Esky);\n\n  vec3 Tv = exp(-SIG_T*s);\n  float cosS = dot(sunT, -tr);\n  float g = 0.8; float ph = (1.0-g*g)/(4.0*PI*pow(1.0+g*g-2.0*g*cosS, 1.5));\n  vec3 Lmid = SUN*Ts*exp(-SIG_T*depthHere*0.5/(-sunT.y))*(ph+0.02) + skyIrr*exp(-SIG_A*depthHere*0.6)/(4.0*PI);\n  vec3 Lin = SIG_S/SIG_T * Lmid * (1.0 - Tv) * 3.2;\n  vec3 under = Lfloor*Tv + Lin;\n  under=suspended(under,P,tr,s,SIG_T,SUN,Ts);\n  if(uRays>0.0 && uNight<1.0) under+=shafts(P,tr,s,sunT,SIG_T)*SUN*Ts*(1.0-uNight);\n  if(uBubbles>0.0) under=bubbles(under,P,tr,s,SIG_T,SUN*Ts+skyIrr);\n\n  vec3 col = F*refl + (1.0-F)*under + spec;\n\n  if(uLeaves>0.0 && dist<7.0) col=floatLeaves(col,P.xz,slope,dist,SUN,skyIrr);\n\n  // distant haze over the water\n  float haze = 1.0 - exp(-dist*0.004);\n  float muh = max(dot(normalize(vec3(wd.x,0.0,wd.z)), uSun), 0.0);\n  vec3 hazeC = vec3(0.60, 0.71, 0.82) + vec3(1.0,0.86,0.66)*(0.22*pow(muh,6.0)+0.3*pow(muh,64.0));\n  hazeC=mix(hazeC,vec3(0.027,0.053,0.115),uNight);\n  col = mix(col, hazeC*0.95, haze*0.8);\n\n  // sky above horizon\n  vec3 skyc = sky(rd);\n  float mu = dot(rd, uSun);\n  skyc += (1.0-uMoon)*SUN*18.0*smoothstep(0.99996, 0.999985, mu);\n  float hz = smoothstep(-0.0005, 0.0015, rd.y);\n  col = mix(col, skyc, hz);\n\n  if(uRain+uFog+uFlash>0.0) col=weatherColor(col,rd,dist,hz);\n  o = vec4(max(col, 0.0), 1.0);\n}\n";
 
   // src/shaders/post/bright.frag?raw
   var bright_default = "uniform sampler2D uSrc; uniform float uThr;\nvoid main(){\n  vec2 px = 1.0/vec2(textureSize(uSrc,0));\n  vec3 c = vec3(0);\n  for (int y=-1;y<=2;y++) for (int x=-1;x<=2;x++) c += texture(uSrc, vUv + (vec2(x,y)-0.5)*px*1.0).rgb;\n  c /= 16.0;\n  float l = max(max(c.r,c.g),c.b);\n  float k = max(l - uThr, 0.0) / max(l, 1e-4);\n  o = vec4(min(c*k, vec3(160.0)), 1);\n}\n";
@@ -2676,6 +2740,7 @@ const int HALF_GRID = GRID_SIZE / 2;
     return Number.isInteger(n) && n >= 0 && n <= (key === "particles" ? 200 : 100);
   }
   function waterEffects(form) {
+    const bed = form.querySelector("#seabed");
     const field = (key) => form.querySelector("#" + key);
     function read(divisor = 1) {
       const result = { ...defaults };
@@ -2684,9 +2749,11 @@ const int HALF_GRID = GRID_SIZE / 2;
         paint(slider);
         result[key] = slider.valueAsNumber / divisor;
       }
-      return result;
+      return { ...result, seabed: bed.value };
     }
     function apply(values = {}) {
+      const { seabed = "mixed" } = values;
+      if (!beds.includes(seabed)) throw Error("Invalid seabed");
       const next = { ...defaults };
       for (const key of keys) {
         const n = values[key];
@@ -2694,10 +2761,13 @@ const int HALF_GRID = GRID_SIZE / 2;
         if (!valid(key, n)) throw Error("Invalid water effect");
         next[key] = n;
       }
+      bed.value = seabed;
       for (const key of keys) field(key).valueAsNumber = next[key];
     }
     function configure(query) {
-      let changed = false;
+      const selected = query.get("bed") ?? "";
+      let changed = beds.includes(selected);
+      if (changed) bed.value = selected;
       for (const key of keys) {
         const n = Number(query.get(key) || NaN);
         if (valid(key, n)) {
@@ -2709,6 +2779,7 @@ const int HALF_GRID = GRID_SIZE / 2;
     }
     return { read, apply, configure };
   }
+  var beds = ["mixed", "sand", "river", "rock"];
 
   // src/ui/weather.ts
   function bindWeather(form, signal) {
@@ -3182,6 +3253,7 @@ ${details}` : "");
     return function render(hdrRT, B, t, {
       SUNV: manual,
       density,
+      seabed,
       tint,
       caustic,
       clouds,
@@ -3203,6 +3275,7 @@ ${details}` : "");
       bindT(2, pebTex);
       bindT(3, ripples.texture);
       const u = pMain.u;
+      gl.uniform1i(u.uBed, beds.indexOf(seabed));
       gl.uniform1f(u.uNight, sky?.night ?? 0);
       gl.uniform1f(u.uMoon, sky?.moon ? 1 : 0);
       gl.uniform1f(u.uPower, sky?.power ?? 1);
@@ -3350,14 +3423,17 @@ ${details}` : "");
           input.cancel();
         }, frame2 = function(elapsed, dt) {
           const t = options.time ?? elapsed;
-          const { state, sky, fov } = cinema.frame(
+          const { state, sky, fov, offset } = cinema.frame(
             loop.frameSeconds,
             ui.state,
             input.dragging,
-            ui.daylight
+            ui.daylight,
+            input.drawing
           );
           if (!input.dragging) advanceCamera(cam);
           const basis = cameraBasis(cam, t, fixed);
+          basis.pos[0] += offset.x;
+          basis.pos[2] += offset.z;
           profiler?.begin();
           profiler?.pass("Ocean FFT");
           try {

@@ -8,6 +8,7 @@ function valid(key: keyof Effects, n: number) {
   );
 }
 export function waterEffects(form: HTMLFormElement) {
+  const bed = form.querySelector<HTMLSelectElement>("#seabed")!;
   const field = (key: keyof Effects) =>
     form.querySelector<HTMLInputElement>("#" + key)!;
   function read(divisor = 1) {
@@ -17,9 +18,11 @@ export function waterEffects(form: HTMLFormElement) {
       paint(slider);
       result[key] = slider.valueAsNumber / divisor;
     }
-    return result;
+    return { ...result, seabed: bed.value };
   }
-  function apply(values: Partial<Effects> = {}) {
+  function apply(values: Partial<Effects> & { seabed?: string } = {}) {
+    const { seabed = "mixed" } = values;
+    if (!beds.includes(seabed)) throw Error("Invalid seabed");
     const next = { ...defaults };
     for (const key of keys) {
       const n = values[key];
@@ -27,10 +30,13 @@ export function waterEffects(form: HTMLFormElement) {
       if (!valid(key, n)) throw Error("Invalid water effect");
       next[key] = n;
     }
+    bed.value = seabed;
     for (const key of keys) field(key).valueAsNumber = next[key];
   }
   function configure(query: URLSearchParams) {
-    let changed = false;
+    const selected = query.get("bed") ?? "";
+    let changed = beds.includes(selected);
+    if (changed) bed.value = selected;
     for (const key of keys) {
       const n = Number(query.get(key) || NaN);
       if (valid(key, n)) {
@@ -42,3 +48,5 @@ export function waterEffects(form: HTMLFormElement) {
   }
   return { read, apply, configure };
 }
+
+export const beds = ["mixed", "sand", "river", "rock"];

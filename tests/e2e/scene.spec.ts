@@ -307,3 +307,17 @@ test("camera mode, projection and manual override without branding", async ({
   await expect(page.locator("#motion")).toHaveValue("manual");
   await expect(page.locator("#err")).toBeEmpty();
 });
+for (const bed of ["sand", "river", "rock"])
+  test(`reference: seabed ${bed}`, async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 420 });
+    await page.goto(url + `?t=5&frames=1&noglare&pitch=-1.08&bed=${bed}`);
+    await page.waitForFunction(
+      'window.__frames===1 || !document.querySelector("#err").hidden',
+    );
+    await expect(page.locator("#err")).toBeEmpty();
+    await expect(page.locator("#seabed")).toHaveValue(bed);
+    await expect(page.locator("canvas")).toHaveScreenshot(`bed-${bed}.png`, {
+      maxDiffPixels: 50,
+      timeout: 30000,
+    });
+  });

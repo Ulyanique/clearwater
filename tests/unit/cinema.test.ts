@@ -71,3 +71,28 @@ it("never hides an open panel and wakes on activity", () => {
   vi.advanceTimersByTime(5000);
   expect(document.body.classList.contains("idle")).toBe(false);
 });
+it("glides in world space, pauses for drawing and resets position", () => {
+  motion("glide");
+  input("drawRipples").click();
+  const offset = frame(0.2).offset;
+  expect(offset.z).toBeLessThan(0);
+  expect(frame(0.2, true).offset).toEqual(offset);
+  document.querySelector("form")!.reset();
+  expect(frame(0.1).offset).toEqual({ x: 0, z: 0 });
+});
+it("moves relative to yaw without stealing controls or drifting on blur", () => {
+  const press = (code: string) =>
+    new KeyboardEvent("keydown", { code, bubbles: true });
+  input("fov").dispatchEvent(press("KeyW"));
+  window.dispatchEvent(press("KeyR"));
+  expect(frame(0.1).offset.z).toBe(0);
+  cam.yaw = Math.PI / 2;
+  window.dispatchEvent(press("KeyW"));
+  const offset = frame(0.2, true).offset;
+  expect(offset.x).toBeGreaterThan(0);
+  window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyW" }));
+  expect(frame(0.1).offset.x).toBeGreaterThan(offset.x);
+  window.dispatchEvent(new Event("blur"));
+  const stopped = frame(0.1).offset;
+  expect(frame(0.1).offset).toEqual(stopped);
+});
