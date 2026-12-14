@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { readOptions } from "../../src/options.js";
+import { readOptions } from "../../src/options";
 const parse = (s: string) => readOptions(new URLSearchParams(s));
 it("defaults", () =>
   expect(parse("")).toEqual({ time: null, frames: 4, yaw: 0, pitch: -0.72 }));

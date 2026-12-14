@@ -1,0 +1,116 @@
+// @vitest-environment jsdom
+import { it, expect, vi, beforeEach, afterEach } from "vitest";
+import { mock } from "../mockGL";
+import { start } from "../../src/app/application";
+import markup from "../../src/ui/controls.html?raw";
+let canvas: HTMLCanvasElement,
+  image: HTMLImageElement,
+  tick: FrameRequestCallback;
+beforeEach(() => {
+  document.body.innerHTML = "<canvas></canvas>" + markup;
+  canvas = document.querySelector("canvas")!;
+  image = new Image();
+  vi.stubGlobal(
+    "Image",
+    class {
+      constructor() {
+        return image;
+      }
+    },
+  );
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation((fn) => {
+    tick = fn;
+    return 10;
+  });
+  vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  delete window.__frames;
+});
+it("boots the real entry point, uploads the texture, adapts size and cleans up on departure", async () => {
+  const { context, gl } = mock();
+  canvas.getContext = context;
+  history.replaceState({}, "", "?noglare&debug");
+  const { app } = await import("../../src/main");
+  expect(app.pending).toBeNull();
+  expect(app.state.density).toBe(1);
+  image.dispatchEvent(new Event("load"));
+  expect(app.pending).toBe(10);
+  window.dispatchEvent(new Event("resize"));
+  const width = canvas.width;
+  for (let i = 0; i < 92; i++) tick(i * 35);
+  expect(canvas.width).toBeLessThan(width);
+  expect(document.getElementById("dbg")?.textContent).toContain("fps");
+  window.dispatchEvent(
+    new PageTransitionEvent("pagehide", { persisted: true }),
+  );
+  expect(app.pending).toBe(10);
+  window.dispatchEvent(new PageTransitionEvent("pagehide"));
+  expect(app.pending).toBeNull();
+  app.dispose();
+  for (const [created, deleted] of [
+    [gl.createBuffer, gl.deleteBuffer],
+    [gl.createTexture, gl.deleteTexture],
+    [gl.createFramebuffer, gl.deleteFramebuffer],
+    [gl.createProgram, gl.deleteProgram],
+    [gl.createVertexArray, gl.deleteVertexArray],
+  ])
+    expect(deleted.mock.calls.length).toBe(created.mock.calls.length);
+});
+it("honors fixed frame limits and a URL tap", () => {
+  const { context, gl } = mock();
+  canvas.getContext = context;
+  const app = start(
+    canvas,
+    "bed",
+    new URLSearchParams("noglare&t=0&frames=1&tap=512,384"),
+  );
+  image.dispatchEvent(new Event("load"));
+  tick(1);
+  expect(window.__frames).toBe(1);
+  expect(app.pending).toBeNull();
+  expect(gl.uniform4f.mock.calls[0][4]).toBe(0.07);
+  app.dispose();
+});
+it("pauses across visibility changes and waits for context restoration", () => {
+  const { context } = mock();
+  canvas.getContext = context;
+  vi.stubGlobal("devicePixelRatio", 2);
+  const reload = vi.fn();
+  const app = start(canvas, "bed", new URLSearchParams("noglare"), reload);
+  image.dispatchEvent(new Event("load"));
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(app.pending).toBeNull();
+  hidden.mockReturnValue(false);
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(app.pending).toBe(10);
+  canvas.setPointerCapture = vi.fn();
+  canvas.dispatchEvent(new MouseEvent("pointerdown"));
+  tick(1);
+  canvas.dispatchEvent(new MouseEvent("pointerup"));
+  canvas.dispatchEvent(new Event("webglcontextlost"));
+  expect(app.pending).toBeNull();
+  expect(document.querySelector("details")?.hidden).toBe(true);
+  canvas.dispatchEvent(new Event("webglcontextrestored"));
+  expect(reload).toHaveBeenCalledOnce();
+  app.dispose();
+});
+it("reports decode failure without starting the loop", () => {
+  canvas.getContext = mock().context;
+  const app = start(canvas, "bad", new URLSearchParams("noglare"));
+  image.dispatchEvent(new Event("error"));
+  expect(document.getElementById("err")?.textContent).toContain("decode");
+  expect(app.pending).toBeNull();
+  app.dispose();
+});
+it("rolls back partially initialized resources", () => {
+  const { gl, context } = mock();
+  canvas.getContext = context;
+  gl.createTexture.mockReturnValueOnce(null as never);
+  expect(() => start(canvas, "", new URLSearchParams())).toThrow(/texture/);
+  expect(gl.deleteBuffer).toHaveBeenCalledOnce();
+  expect(gl.deleteVertexArray).toHaveBeenCalledOnce();
+});

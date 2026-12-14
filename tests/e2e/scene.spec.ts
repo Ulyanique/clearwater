@@ -6,9 +6,9 @@ test("scene keyboard controls and reset", async ({ page }) => {
   await page.keyboard.press("Tab");
   await page.keyboard.press("ArrowRight");
   await expect(page.locator("output").first()).toHaveText("101%");
-  expect(await page.evaluate("ui.state.density")).toBe(1.01);
+  expect(await page.evaluate("Clearwater.app.state.density")).toBe(1.01);
   await page.getByRole("button").click();
-  expect(await page.evaluate("ui.state.density")).toBe(1);
+  expect(await page.evaluate("Clearwater.app.state.density")).toBe(1);
   await page.keyboard.press("Escape");
   await expect(page.locator("form")).toBeHidden();
   await expect(page.locator("#err")).toBeEmpty();
@@ -21,7 +21,7 @@ test("reference: fixed water frame", async ({ page }) => {
   await expect(page.locator("#err")).toBeEmpty();
   expect(
     await page.evaluate(
-      "[loop.pending,document.querySelector('#scene').hidden,gl.getError()]",
+      "[Clearwater.app.pending,document.querySelector('#scene').hidden,document.querySelector('canvas').getContext('webgl2').getError()]",
     ),
   ).toEqual([null, true, 0]);
   await expect(page.locator("canvas")).toHaveScreenshot("water.png", {
@@ -41,7 +41,11 @@ test("reference: active ripple after tap", async ({ page }) => {
 test("reference: raw caustics", async ({ page }) => {
   await page.goto(url + "?t=5&frames=1&noglare&view=caus");
   await page.waitForFunction("window.__frames === 1");
-  expect(await page.evaluate("gl.getError()")).toBe(0);
+  expect(
+    await page.evaluate(
+      "document.querySelector('canvas').getContext('webgl2').getError()",
+    ),
+  ).toBe(0);
   await expect(page.locator("canvas")).toHaveScreenshot("caustics.png", {
     maxDiffPixels: 50,
     timeout: 30000,
@@ -89,10 +93,16 @@ for (const [name, query] of [
   test(`reference: ${name}`, async ({ page }) => {
     await page.goto(url + "?t=5&frames=1&" + query);
     await page.waitForFunction("window.__frames===1");
-    expect(await page.evaluate("gl.getError()")).toBe(0);
+    expect(
+      await page.evaluate(
+        "document.querySelector('canvas').getContext('webgl2').getError()",
+      ),
+    ).toBe(0);
     if (name === "glare")
       expect(
-        await page.evaluate('!!gl.getExtension("EXT_color_buffer_float")'),
+        await page.evaluate(
+          '!!document.querySelector("canvas").getContext("webgl2").getExtension("EXT_color_buffer_float")',
+        ),
       ).toBe(true);
     await expect(page.locator("canvas")).toHaveScreenshot(`${name}.png`, {
       maxDiffPixels: 50,

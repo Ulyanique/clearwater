@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint tests src tools/*.mjs *.ts && prettier --check tests src tools/*.mjs *.ts",
     "build": "node tools/inline.mjs",
-    "pretest": "node tools/inline.mjs --check"
+    "pretest": "node tools/inline.mjs --check",
+    "dev": "node tools/dev.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.1",

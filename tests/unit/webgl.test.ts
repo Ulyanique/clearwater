@@ -1,83 +1,8 @@
 import { createPost } from "../../src";
 import { createCaustics } from "../../src";
 import { expect, it, vi } from "vitest";
-import { createRipples, createOcean, createDevice } from "../../src";
-function mock() {
-  const gl = {
-    RGBA32F: 32,
-    createVertexArray: vi.fn().mockReturnValue({}),
-    createBuffer: vi.fn().mockReturnValue({}),
-    deleteBuffer: vi.fn(),
-    deleteVertexArray: vi.fn(),
-    bindVertexArray: vi.fn(),
-    bindBuffer: vi.fn(),
-    bufferData: vi.fn(),
-    enableVertexAttribArray: vi.fn(),
-    vertexAttribPointer: vi.fn(),
-    enable: vi.fn(),
-    blendFunc: vi.fn(),
-    uniform3fv: vi.fn(),
-    uniform2fv: vi.fn(),
-    colorMask: vi.fn(),
-    drawElementsInstanced: vi.fn(),
-    clearColor: vi.fn(),
-    clear: vi.fn(),
-    uniform2f: vi.fn(),
-    uniform4f: vi.fn(),
-    texSubImage2D: vi.fn(),
-    disable: vi.fn(),
-    useProgram: vi.fn(),
-    uniform1i: vi.fn(),
-    uniform1f: vi.fn(),
-    generateMipmap: vi.fn(),
-    RGBA16F: 16,
-    LINK_STATUS: 1,
-    ACTIVE_UNIFORMS: 2,
-    FRAMEBUFFER_COMPLETE: 3,
-    TEXTURE0: 10,
-    getExtension: vi.fn().mockReturnValue({}),
-    createProgram: vi.fn(() => ({})),
-    createShader: vi.fn(() => ({})),
-    shaderSource: vi.fn(),
-    compileShader: vi.fn(),
-    getShaderParameter: vi.fn(() => true),
-    getShaderInfoLog: vi.fn(),
-    attachShader: vi.fn(),
-    detachShader: vi.fn(),
-    linkProgram: vi.fn(),
-    getProgramParameter: vi.fn(() => 1),
-    getProgramInfoLog: vi.fn(() => "link error"),
-    deleteProgram: vi.fn(),
-    deleteShader: vi.fn(),
-    getActiveUniform: vi.fn(() => ({ name: "samples[0]" })),
-    getUniformLocation: vi.fn(() => 42),
-    createTexture: vi.fn(() => ({})),
-    bindTexture: vi.fn(),
-    texStorage2D: vi.fn(),
-    texParameteri: vi.fn(),
-    texParameterf: vi.fn(),
-    getParameter: vi.fn(() => 4),
-    createFramebuffer: vi.fn(() => ({})),
-    bindFramebuffer: vi.fn(),
-    framebufferTexture2D: vi.fn(),
-    checkFramebufferStatus: vi.fn(() => 3),
-    deleteTexture: vi.fn(),
-    deleteFramebuffer: vi.fn(),
-    activeTexture: vi.fn(),
-    viewport: vi.fn(),
-  };
-  const context = vi.fn().mockReturnValue(gl);
-  const open = () =>
-    createDevice(
-      {
-        width: 320,
-        height: 240,
-        getContext: context,
-      } as unknown as HTMLCanvasElement,
-      true,
-    );
-  return { gl, context, open };
-}
+import { createRipples, createOcean } from "../../src";
+import { mock } from "../mockGL";
 it("requires WebGL2 and float targets; prefers full precision", () => {
   const { gl, context, open } = mock();
   context.mockReturnValueOnce(null);

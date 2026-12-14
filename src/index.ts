@@ -1,4 +1,4 @@
-export { readOptions } from "./options.js";
+export { readOptions } from "./options";
 export { sceneState } from "./scene";
 export { cameraBasis, moveCamera, advanceCamera, isTap } from "./camera";
 export { bindInput, projectDrop } from "./input";

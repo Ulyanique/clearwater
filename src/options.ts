@@ -1,7 +1,5 @@
-/** @param {URLSearchParams} query */
-export function readOptions(query) {
-  /** @param {string} key */
-  function numeric(key) {
+export function readOptions(query: URLSearchParams) {
+  function numeric(key: string) {
     const raw = query.get(key)?.trim();
     return raw && Number.isFinite(Number(raw)) ? Number(raw) : null;
   }

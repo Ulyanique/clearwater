@@ -1,0 +1,63 @@
+import type {
+  cameraBasis,
+  createDevice,
+  createCaustics,
+  createRipples,
+  createOcean,
+  sceneState,
+} from "../index";
+import type { resourceScope } from "../webgl/resources";
+import { shaders } from "../shaders";
+export const DEPTH = 1.6,
+  VFOV = (64 * Math.PI) / 180;
+type Device = ReturnType<typeof createDevice>;
+export function createWaterPass(
+  device: Device,
+  scope: ReturnType<typeof resourceScope>,
+  fullscreen: () => void,
+  ocean: ReturnType<typeof createOcean>,
+  ripples: ReturnType<typeof createRipples>,
+  caustics: ReturnType<typeof createCaustics>,
+  pebTex: WebGLTexture,
+) {
+  const { gl, bindT, target } = device;
+  const { surfRT, L } = ocean;
+  const pMain = scope.prog(...shaders.water);
+  return function render(
+    hdrRT: ReturnType<Device["rt"]>,
+    B: ReturnType<typeof cameraBasis>,
+    t: number,
+    { SUNV, density }: ReturnType<typeof sceneState>,
+  ) {
+    const { w: W, h: H } = hdrRT;
+    const causShift = caustics.render(SUNV, surfRT.t);
+
+    target(hdrRT);
+    gl.disable(gl.BLEND);
+    gl.useProgram(pMain.p);
+    bindT(0, surfRT.t);
+    bindT(1, caustics.texture);
+    bindT(2, pebTex);
+    bindT(3, ripples.texture);
+    const u = pMain.u;
+    gl.uniform1f(u.uDensity, density);
+    gl.uniform1i(u.uSurf, 0);
+    gl.uniform1i(u.uCaus, 1);
+    gl.uniform1i(u.uPeb, 2);
+    gl.uniform1i(u.uRip, 3);
+    gl.uniform3fv(u.uCam, B.pos);
+    gl.uniform3fv(u.uR, B.r);
+    gl.uniform3fv(u.uU, B.u);
+    gl.uniform3fv(u.uF, B.f);
+    gl.uniform3fv(u.uSun, SUNV);
+    gl.uniform1f(u.uTanF, Math.tan(VFOV / 2));
+    gl.uniform1f(u.uAspect, W / H);
+    gl.uniform1f(u.uL, L);
+    gl.uniform1f(u.uDepth, DEPTH);
+    gl.uniform1f(u.uTime, t);
+    gl.uniform1f(u.uRipSize, ripples.size);
+    gl.uniform2fv(u.uRipCenter, ripples.center);
+    gl.uniform2fv(u.uCausShift, causShift);
+    fullscreen();
+  };
+}

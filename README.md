@@ -27,11 +27,11 @@ Needs WebGL2 with float render targets (`EXT_color_buffer_float`). Resolution ad
 
 ## Code map
 
-Everything lives in `index.html`, in sections marked `/* ---- Name ---- */`:
+`index.html` is generated. Edit the source files below and rebuild instead of editing the bundle. The application starts in `src/main.ts`; `src/app/` owns initialization, resource lifetime, resizing and the water pass.
 
 | Section | What to tweak |
 | --- | --- |
-| Ocean spectrum (FFT), `src/simulation/` | `L` patch size, `DEPTH`, `TARGET_SLOPE` wave steepness |
+| Ocean spectrum (FFT), `src/simulation/` | `L` patch size, `DEPTH` in `src/app/renderer.ts`, `TARGET_SLOPE` wave steepness |
 | Interactive ripples, `src/simulation/` | `RN`, `RSIZE` simulation grid |
 | Caustics, `src/lighting/` | `G` ray grid, `C` caustics resolution, `IORS` per-channel refraction |
 | Main water shader, `src/shaders/water/` | Fresnel, absorption, seabed shading (GLSL) |
@@ -39,7 +39,7 @@ Everything lives in `index.html`, in sections marked `/* ---- Name ---- */`:
 | Camera & input | `elevation`, `azimuth` sun position, `VFOV` |
 | Loop | Frame loop, adaptive quality |
 
-The seabed texture is base64 in `<script id="pebbles-texture">` at the end of the file. To regenerate it: `python tools/make_pebbles.py` (numpy, scipy, pillow), then paste the base64 JPEG into that block.
+The build embeds `src/assets/bed.jpg` as a data URL. To regenerate it, run `python tools/make_pebbles.py` (numpy, scipy, pillow), copy `pebbles.jpg` to `src/assets/bed.jpg`, then rebuild.
 
 ## References
 
@@ -58,11 +58,13 @@ MIT License, see [LICENSE](LICENSE).
 ## Development checks
 
 Opening `index.html` still needs no build. For development use Node 22 and `npm ci`.
-Edit modules in `src/` (options, vector math, scene, camera, pointer input, frame scheduling and WebGL helpers), then run `npm run build` to bundle `src/index.ts` into the standalone HTML with esbuild.
+Run `npm run dev` to serve the standalone page on port 8000 (override with `PORT`). Changes under `src/` rebuild automatically; refresh the browser to see them.
+
+`npm run build` generates `index.html` from `src/template.html`, the UI, the bed texture and the `src/main.ts` bundle. No previous output is needed.
 Edit panel markup, styles and event handlers in `src/ui/`. The build embeds `controls.html` and `styles.css` in the standalone file. UI tests use jsdom; Playwright checks panel layout at 320×480 and 1280×800 with the canvas hidden.
 GLSL sources live under `src/shaders/`. Register program pairs in `src/shaders/index.ts`; the build embeds them as text without runtime fetches. Commit changed sources and the regenerated HTML together. `npm test` checks synchronization before running Vitest.
 
-- `npm run coverage` measures extracted modules in `src/`, not the inline renderer or shaders.
+- `npm run coverage` measures TypeScript in `src/`, not GLSL execution.
 - `npm run typecheck` and `npm run lint` check extracted code and tests.
 - `npm run test:e2e` runs keyboard/reset and fixed-frame checks against the standalone file.
 - `npm run test:visual` compares the canvas at 360×540, `?t=5&frames=1&noglare` and `?t=5&frames=3&noglare&tap=180,300`, plus raw caustics (`&view=caus` on the first frame).
