@@ -80,3 +80,21 @@ test("compiles and links every shader pair on a fresh WebGL2 context", async ({
   });
   expect(programs).toHaveLength(17);
 });
+for (const [name, query] of [
+  ["glare", "pitch=-0.32"],
+  ["nopost", "view=nopost&noglare"],
+]) {
+  test(`reference: ${name}`, async ({ page }) => {
+    await page.goto(url + "?t=5&frames=1&" + query);
+    await page.waitForFunction("window.__frames===1");
+    expect(await page.evaluate("gl.getError()")).toBe(0);
+    if (name === "glare")
+      expect(
+        await page.evaluate('!!gl.getExtension("EXT_color_buffer_float")'),
+      ).toBe(true);
+    await expect(page.locator("canvas")).toHaveScreenshot(`${name}.png`, {
+      maxDiffPixels: 50,
+      timeout: 30000,
+    });
+  });
+}

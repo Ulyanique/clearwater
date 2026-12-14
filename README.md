@@ -18,6 +18,8 @@ Needs WebGL2 with float render targets (`EXT_color_buffer_float`). Resolution ad
 | --- | --- |
 | `?debug` | Frame rate, resolution, quality level |
 | `?noglare` | Disable lens-diffraction glare |
+| `?view=nopost` | Preview without post effects |
+| `?view=glare` | Isolate diffraction glare on supported devices |
 | `?t=5` | Freeze time at 5 s (screenshots) |
 | `?t=5&frames=8` | Render 8 frames before stopping (positive integer, default 4) |
 | `?yaw=0.5&pitch=-0.4` | Initial camera direction, radians |
@@ -33,7 +35,7 @@ Everything lives in `index.html`, in sections marked `/* ---- Name ---- */`:
 | Interactive ripples, `src/simulation/` | `RN`, `RSIZE` simulation grid |
 | Caustics, `src/lighting/` | `G` ray grid, `C` caustics resolution, `IORS` per-channel refraction |
 | Main water shader, `src/shaders/water/` | Fresnel, absorption, seabed shading (GLSL) |
-| Post / Lens diffraction glare, `src/shaders/post/` | Bloom, glare, tone curve, grain |
+| Post / Lens diffraction glare, `src/postprocessing/` and `src/shaders/post/` | Bloom, glare, tone curve, grain |
 | Camera & input | `elevation`, `azimuth` sun position, `VFOV` |
 | Loop | Frame loop, adaptive quality |
 
@@ -66,3 +68,5 @@ GLSL sources live under `src/shaders/`. Register program pairs in `src/shaders/i
   Use Linux x64 with the pinned Chromium and SwiftShader for the reference. On other
   platforms set `CHROMIUM_PATH` to a local Chromium executable; pixels may differ.
   Only regenerate with `npm run test:visual -- --update-snapshots` after reviewing changes.
+
+Visual checks also cover glare enabled (`?t=5&frames=1&pitch=-0.32`) and the no-post view (`?t=5&frames=1&view=nopost&noglare`).

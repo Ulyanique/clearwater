@@ -1,3 +1,4 @@
+import { createPost } from "../../src";
 import { createCaustics } from "../../src";
 import { expect, it, vi } from "vitest";
 import { createRipples, createOcean, createDevice } from "../../src";
@@ -244,3 +245,53 @@ it.each(["createBuffer", "createVertexArray"] as const)(
     expect(gl.deleteTexture).toHaveBeenCalledOnce();
   },
 );
+it.each(["nopost", "caus", null])(
+  "falls back to a black glare target without float support: %s",
+  (view) => {
+    const { gl, open } = mock();
+    gl.getExtension.mockReturnValueOnce(null);
+    const draw = vi.fn();
+    const pipeline = createPost(open(), draw, true, view);
+    expect(() => pipeline.post(0, 1, {}, 1)).toThrow(/Resize/);
+    pipeline.resize(1, 1);
+    pipeline.post(0, 1, {}, 1);
+    expect(draw).toHaveBeenCalledTimes(9);
+    expect(gl.clear).toHaveBeenCalledOnce();
+    expect(gl.texSubImage2D).not.toHaveBeenCalled();
+    pipeline.dispose();
+    expect(gl.deleteFramebuffer).toHaveBeenCalledTimes(7);
+  },
+);
+it("reuses glare until refresh, resizing forces a new pass", () => {
+  const { gl, open } = mock();
+  const draw = vi.fn();
+  const pipeline = createPost(open(), draw, true, "glare");
+  pipeline.resize(320, 180);
+  pipeline.post(1, 1, {}, 3);
+  const count = draw.mock.calls.length;
+  expect(count).toBeGreaterThan(70);
+  pipeline.post(2, 1, {}, 3);
+  expect(draw).toHaveBeenCalledTimes(count + 9);
+  pipeline.resize(180, 320);
+  pipeline.post(3, 1, {}, 3);
+  expect(draw).toHaveBeenCalledTimes(count * 2 + 9);
+  pipeline.dispose();
+  expect(gl.deleteTexture).toHaveBeenCalledTimes(26);
+});
+it("rolls back a failed resize and keeps the old targets usable", () => {
+  const { gl, open } = mock();
+  const pipeline = createPost(open(), vi.fn(), false, null);
+  pipeline.resize(100, 80);
+  gl.checkFramebufferStatus.mockReturnValueOnce(3).mockReturnValueOnce(0);
+  expect(() => pipeline.resize(300, 200)).toThrow(/Incomplete/);
+  expect(gl.deleteTexture).toHaveBeenCalledTimes(2);
+  pipeline.post(1, 1, {}, 1);
+  expect(gl.uniform2f.mock.calls.at(-1)?.slice(1)).toEqual([100, 80]);
+  pipeline.dispose();
+});
+it("cleans up program allocations on post initialization failure", () => {
+  const { gl, open } = mock();
+  gl.getShaderParameter.mockReturnValueOnce(false);
+  expect(() => createPost(open(), vi.fn(), true, null)).toThrow(/bright/);
+  expect(gl.deleteProgram).toHaveBeenCalledOnce();
+});

@@ -9,3 +9,4 @@ export { mulberry } from "./simulation/random";
 export { createRipples } from "./simulation/ripples";
 export { createCaustics } from "./lighting/caustics";
 export { shaders } from "./shaders";
+export { createPost, glareInterval } from "./postprocessing/pipeline";
