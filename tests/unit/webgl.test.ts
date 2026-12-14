@@ -1,8 +1,14 @@
 import { expect, it, vi } from "vitest";
-import { createDevice } from "../../src";
+import { createOcean, createDevice } from "../../src";
 function mock() {
   const gl = {
     RGBA32F: 32,
+    texSubImage2D: vi.fn(),
+    disable: vi.fn(),
+    useProgram: vi.fn(),
+    uniform1i: vi.fn(),
+    uniform1f: vi.fn(),
+    generateMipmap: vi.fn(),
     RGBA16F: 16,
     LINK_STATUS: 1,
     ACTIVE_UNIFORMS: 2,
@@ -124,4 +130,30 @@ it("releases partial targets on allocation and completeness errors", () => {
   expect(allocate).toThrow(/Incomplete framebuffer/);
   expect(gl.deleteTexture).toHaveBeenCalledTimes(2);
   expect(gl.deleteFramebuffer).toHaveBeenCalledTimes(2);
+});
+it("runs two eight-stage transforms and releases the ocean exactly once", () => {
+  const { gl, open } = mock();
+  const draw = vi.fn();
+  const ocean = createOcean(open(), "", "", draw);
+  ocean.runFFT(5);
+  expect(draw).toHaveBeenCalledTimes(18);
+  const passes = gl.uniform1i.mock.calls.slice(2, -1).map((call) => call[1]);
+  expect(passes).toEqual(
+    [1, 0].flatMap((axis) =>
+      Array.from({ length: 8 }, (_, i) => [2 ** i, axis]).flat(),
+    ),
+  );
+  expect(gl.generateMipmap).toHaveBeenCalledOnce();
+  ocean.dispose();
+  ocean.dispose();
+  expect(gl.deleteTexture).toHaveBeenCalledTimes(4);
+  expect(gl.deleteFramebuffer).toHaveBeenCalledTimes(3);
+  expect(gl.deleteProgram).toHaveBeenCalledTimes(3);
+});
+it("rolls back ocean allocations on shader failure", () => {
+  const { gl, open } = mock();
+  gl.getShaderParameter.mockReturnValueOnce(false);
+  expect(() => createOcean(open(), "", "", vi.fn())).toThrow(/spectrum/);
+  expect(gl.deleteTexture).toHaveBeenCalledTimes(4);
+  expect(gl.deleteFramebuffer).toHaveBeenCalledTimes(3);
 });

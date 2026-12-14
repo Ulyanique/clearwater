@@ -29,7 +29,7 @@ Everything lives in `index.html`, in sections marked `/* ---- Name ---- */`:
 
 | Section | What to tweak |
 | --- | --- |
-| Ocean spectrum (FFT) | `L` patch size, `DEPTH`, `TARGET_SLOPE` wave steepness |
+| Ocean spectrum (FFT), `src/simulation/` | `L` patch size, `DEPTH`, `TARGET_SLOPE` wave steepness |
 | Interactive ripples | `RN`, `RSIZE` simulation grid |
 | Caustics | `G` ray grid, `C` caustics resolution, `IORS` per-channel refraction |
 | Main water shader | Fresnel, absorption, seabed shading (GLSL) |
