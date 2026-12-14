@@ -1,0 +1,26 @@
+{
+  "name": "clearwater",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run tests/unit",
+    "coverage": "npm test -- --coverage --coverage.include=src/**",
+    "test:e2e": "playwright test",
+    "test:visual": "playwright test -g reference",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint tests src tools/*.mjs *.ts && prettier --check tests src tools/*.mjs *.ts",
+    "build": "node tools/inline.mjs",
+    "pretest": "node tools/inline.mjs --check"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.55.1",
+    "@sparticuz/chromium": "^133.0.0",
+    "@types/node": "^22.20.8",
+    "@vitest/coverage-v8": "^3.2.6",
+    "eslint": "^9.39.5",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^3.2.6"
+  }
+}

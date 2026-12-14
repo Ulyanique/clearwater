@@ -52,3 +52,17 @@ The seabed texture is base64 in `<script id="pebbles-texture">` at the end of th
 <a href="https://lumaris.works"><picture><source media="(prefers-color-scheme: dark)" srcset="media/lumaris-dark.svg"><img src="media/lumaris-light.svg" width="14" height="14" alt=""></picture></a> [Lumaris](https://lumaris.works).
 
 MIT License, see [LICENSE](LICENSE).
+
+## Development checks
+
+Opening `index.html` still needs no build. For development use Node 22 and `npm ci`.
+Edit URL parsing in `src/options.js`, then run `npm run build` to refresh its inline copy.
+Commit both files. `npm test` checks synchronization before running Vitest.
+
+- `npm run coverage` measures extracted modules in `src/`, not the inline renderer or shaders.
+- `npm run typecheck` and `npm run lint` check extracted code and tests.
+- `npm run test:e2e` runs keyboard/reset and fixed-frame checks against the standalone file.
+- `npm run test:visual` compares the canvas at 360×540, `?t=5&frames=1&noglare`.
+  Use Linux x64 with the pinned Chromium and SwiftShader for the reference. On other
+  platforms set `CHROMIUM_PATH` to a local Chromium executable; pixels may differ.
+  Only regenerate with `npm run test:visual -- --update-snapshots` after reviewing changes.

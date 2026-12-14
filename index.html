@@ -81,13 +81,25 @@ function fail(msg){ $err.hidden=false; $err.textContent += (typeof msg==='string
 window.addEventListener('error', e => fail(e.message + (e.filename? `\n  @ ${e.filename.split('/').pop()}:${e.lineno}`:'')));
 
 const Q = new URLSearchParams(location.search);
-function numericOption(key, fallback){
-  const raw = Q.get(key)?.trim();
-  return raw && Number.isFinite(Number(raw)) ? Number(raw) : fallback;
+// BEGIN options
+/** @param {URLSearchParams} query */
+function readOptions(query) {
+  /** @param {string} key */
+  function numeric(key) {
+    const raw = query.get(key)?.trim();
+    return raw && Number.isFinite(Number(raw)) ? Number(raw) : null;
+  }
+  const frames = numeric("frames") ?? 4;
+  return {
+    time: numeric("t"),
+    frames: Number.isSafeInteger(frames) && frames > 0 ? frames : 4,
+    yaw: numeric("yaw") ?? 0,
+    pitch: numeric("pitch") ?? -0.72,
+  };
 }
-const FIXED_T = numericOption('t', null);
-const requestedFrames = numericOption('frames', 4);
-const FRAME_LIMIT = Number.isSafeInteger(requestedFrames) && requestedFrames > 0 ? requestedFrames : 4;
+// END options
+const options = readOptions(Q);
+const {time: FIXED_T, frames: FRAME_LIMIT} = options;
 const DEBUG = Q.has('debug');
 
 const canvas = document.getElementById('c');
@@ -873,7 +885,7 @@ window.addEventListener('keydown', e => {
 });
 updateScene();
 scene.hidden = FIXED_T !== null;
-const cam = { yaw: numericOption('yaw', 0), pitch: numericOption('pitch', -0.72), vy:0, vp:0, h:1.55 };
+const cam = { yaw: options.yaw, pitch: options.pitch, vy:0, vp:0, h:1.55 };
 let drag = null, lastTap = null;
 canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); drag = {x:e.clientX, y:e.clientY, x0:e.clientX, y0:e.clientY, t:performance.now()}; });
 canvas.addEventListener('pointermove', e => {
