@@ -10,6 +10,8 @@ Real-time, photoreal shallow water in a single HTML file. WebGL2, no libraries, 
 
 Open `index.html` in a browser, from disk or any static host. Nothing to install.
 
+Open **Scene** to adjust water density, sun elevation, direction and exposure. Escape closes the panel. Rendering pauses in hidden tabs. After WebGL context restoration the page reloads, resetting interactive changes.
+
 Needs WebGL2 with float render targets (`EXT_color_buffer_float`). Resolution adapts to keep the frame rate up.
 
 | URL option | Effect |

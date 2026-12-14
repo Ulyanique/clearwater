@@ -13,7 +13,7 @@
 <style>
   :root { --ink: rgba(255,255,255,.86); box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px); }
   html { scroll-padding-top:env(safe-area-inset-top,0px); }
-  html, body { margin:0; height:100%; background:#0d2a2a; overflow:hidden; touch-action:none; -webkit-user-select:none; user-select:none; }
+  html, body { margin:0; height:100%; background:#0d2a2a; overflow:hidden; -webkit-user-select:none; user-select:none; }
   canvas { position:fixed; inset:0; width:100%; height:100%; display:block; cursor:grab; }
   canvas:active { cursor:grabbing; }
   #hint { position:fixed; left:50%; bottom:calc(28px + env(safe-area-inset-bottom,0px)); transform:translateX(-50%);
@@ -37,10 +37,35 @@
   #credit .wm { height:15px; width:auto; margin:0 2px 0 6px; display:block; }
   #credit i { width:1px; height:14px; background:rgba(255,255,255,.18); }
   @media (prefers-reduced-motion: reduce) { #hint { transition:none; } }
+  #scene { position:fixed; top:calc(14px + env(safe-area-inset-top)); right:calc(14px + env(safe-area-inset-right)); z-index:7;
+    color:white; font:500 13px/1.5 system-ui,sans-serif; color-scheme:dark; }
+  #scene summary, #scene form { background:rgba(9,36,40,.83); border:1px solid #ffffff38; box-shadow:0 6px 30px #08252533;
+    -webkit-backdrop-filter:blur(18px); backdrop-filter:blur(18px); }
+  #scene summary { display:flex; align-items:center; gap:9px; margin-left:auto; width:max-content; cursor:pointer; border-radius:24px; padding:9px 15px; }
+  #scene summary::-webkit-details-marker { display:none; }
+  #scene[open] summary, #scene summary:hover { background:#123e41; }
+  #scene form { margin-top:10px; padding:18px; border-radius:22px; width:min(238px, 100vw - 80px); overflow:auto;
+    max-height:calc(100dvh - 128px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+  #scene label { display:block; margin-bottom:14px; }
+  #scene output { float:right; color:#9feadd; font-variant-numeric:tabular-nums; }
+  #scene input { display:block; width:100%; margin:4px 0 0; height:24px; accent-color:#91e7d6; cursor:pointer; }
+  #scene button { width:100%; padding:9px; background:#ffffff15; border:1px solid #ffffff38; border-radius:12px; color:white; font:inherit; cursor:pointer; }
+  #scene button:hover { background:#ffffff28; }
+  canvas { touch-action:none; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<details id="scene" hidden>
+  <summary><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M1 6h4m5 0h9M1 14h9m5 0h4"/><circle cx="7.5" cy="6" r="2.5"/><circle cx="12.5" cy="14" r="2.5"/></svg>Scene</summary>
+  <form>
+    <label>Water density <output></output><input name="density" type="range" min="50" max="200" value="100"></label>
+    <label>Sun elevation <output></output><input name="elevation" type="range" min="8" max="80" value="31"></label>
+    <label>Sun direction <output></output><input name="azimuth" type="range" min="-180" max="180" value="6"></label>
+    <label>Exposure <output></output><input name="exposure" type="range" min="40" max="160" value="100"></label>
+    <button type="reset">Reset scene</button>
+  </form>
+</details>
 <div id="hint">Drag to look around · tap the water</div>
 <div id="credit">
   <a href="https://x.com/Aurelien_Gz" target="_blank" rel="noopener" title="Aurélien on X"><img alt="" src="data:image/jpeg;base64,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"><span>Aurélien</span></a>
@@ -348,7 +373,7 @@ function renderCaustics(sun){
 /* ---------------- Pebbles ---------------- */
 const pebTex = tex(1024, 1024, gl.SRGB8_ALPHA8, { wrap:gl.REPEAT, mip:true, aniso:16 });
 let pebReady = false;
-{ const img = new Image(); img.onload = () => { gl.bindTexture(gl.TEXTURE_2D, pebTex); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,img); gl.generateMipmap(gl.TEXTURE_2D); pebReady = true; };
+{ const img = new Image(); img.onload = () => { gl.bindTexture(gl.TEXTURE_2D, pebTex); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,img); gl.generateMipmap(gl.TEXTURE_2D); pebReady = true; scheduleFrame(); };
   img.onerror = () => fail('Could not decode the pebble texture.');
   // the texture is embedded as base64 at the very end of this file (keeps it a single self-contained file that also works from file://)
   addEventListener('DOMContentLoaded', () => { img.src = 'data:image/jpeg;base64,' + document.getElementById('pebbles-texture').textContent.trim(); }); }
@@ -363,7 +388,7 @@ uniform vec2 uCausShift, uRipCenter;
 const float IOR = 1.3335;
 const vec3 SIG_A = vec3(0.40, 0.074, 0.088);
 const vec3 SIG_S = vec3(0.028, 0.052, 0.068);
-const vec3 SIG_T = SIG_A + SIG_S;
+uniform float uDensity;
 const vec3 SUN = vec3(1.0, 0.90, 0.74) * 6.0;
 const float PI = 3.14159265359;
 
@@ -522,6 +547,7 @@ void main(){
   float lap = texture(uRip, (S - uRipCenter)/uRipSize + 0.5).a;
   caus *= clamp(1.0/(1.0 + 0.12*depthHere*lap), 0.45, 3.0);
   float ao = mix(0.55, 1.0, smoothstep(0.08, 0.42, hgt));
+  vec3 SIG_T = (SIG_A + SIG_S) * uDensity;
   vec3 Esun = SUN * Ts * exp(-SIG_T*depthHere/(-sunT.y)) * caus * (-sunT.y) * mix(0.75, 1.0, ao);
   vec3 skyIrr = vec3(0.62, 0.70, 0.78) * PI * 0.22;
   vec3 Esky = skyIrr * exp(-(SIG_A + 0.4*SIG_S)*depthHere*1.25) * ao;
@@ -815,13 +841,38 @@ function post(t){
   target(null); gl.useProgram(pFinal.p);
   bindT(0,hdrRT.t); bindT(1,streakRT.t); bindT(2,b1.t); bindT(3,b2.t);
   gl.uniform1i(pFinal.u.uHdr,0); gl.uniform1i(pFinal.u.uStreak,1); gl.uniform1i(pFinal.u.uB1,2); gl.uniform1i(pFinal.u.uB2,3);
-  gl.uniform1f(pFinal.u.uExp, 0.63); gl.uniform1f(pFinal.u.uNoPost, Q.get('view')==='nopost'?1:(Q.get('view')==='glare'?2:0)); gl.uniform1f(pFinal.u.uTime, t); gl.uniform2f(pFinal.u.uRes, W, H);
+  gl.uniform1f(pFinal.u.uExp, exposure); gl.uniform1f(pFinal.u.uNoPost, Q.get('view')==='nopost'?1:(Q.get('view')==='glare'?2:0)); gl.uniform1f(pFinal.u.uTime, t); gl.uniform2f(pFinal.u.uRes, W, H);
   fullscreen();
 }
 
 /* ---------------- Camera & input ---------------- */
-const SUN_EL = 31*Math.PI/180, SUN_AZ = 6*Math.PI/180;
-const SUNV = [Math.sin(SUN_AZ)*Math.cos(SUN_EL), Math.sin(SUN_EL), -Math.cos(SUN_AZ)*Math.cos(SUN_EL)];
+const scene = document.getElementById('scene');
+const controls = scene.querySelector('form');
+let SUNV, density, exposure;
+function updateScene(){
+  const fields = controls.elements;
+  const el = fields.elevation.valueAsNumber*Math.PI/180;
+  const az = fields.azimuth.valueAsNumber*Math.PI/180;
+  SUNV = [Math.sin(az)*Math.cos(el), Math.sin(el), -Math.cos(az)*Math.cos(el)];
+  density = fields.density.valueAsNumber/100;
+  exposure = 0.63*fields.exposure.valueAsNumber/100;
+  for (const input of controls.querySelectorAll('input')){
+    const degrees = input === fields.elevation || input === fields.azimuth;
+    input.previousElementSibling.value = input.value + (degrees ? '°' : '%');
+  }
+}
+controls.addEventListener('input', updateScene);
+controls.addEventListener('reset', e => {
+  e.preventDefault();
+  for (const input of controls.querySelectorAll('input')) input.value = input.defaultValue;
+  updateScene();
+});
+scene.addEventListener('toggle', () => { if (scene.open) hideHint(); });
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && scene.open){ scene.open = false; scene.querySelector('summary').focus(); }
+});
+updateScene();
+scene.hidden = FIXED_T !== null;
 const cam = { yaw: numericOption('yaw', 0), pitch: numericOption('pitch', -0.72), vy:0, vp:0, h:1.55 };
 let drag = null, lastTap = null;
 canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); drag = {x:e.clientX, y:e.clientY, x0:e.clientX, y0:e.clientY, t:performance.now()}; });
@@ -875,12 +926,36 @@ function tapToDrop(sx, sy, B){
 alloc();
 const $dbg = document.getElementById('dbg'); if (DEBUG) $dbg.hidden = false;
 let t0 = performance.now(), last = t0, acc = 0, frames = 0, ftAvg = 16, tSim = 0;
+let pendingFrame = null;
+function scheduleFrame(){
+  if (pendingFrame !== null || !pebReady || document.hidden || gl.isContextLost()) return;
+  if (FIXED_T !== null && window.__frames >= FRAME_LIMIT) return;
+  pendingFrame = requestAnimationFrame(frame);
+}
+function pauseRendering(){
+  cancelAnimationFrame(pendingFrame);
+  pendingFrame = null;
+  drag = null;
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return pauseRendering();
+  last = performance.now();
+  scheduleFrame();
+});
+canvas.addEventListener('webglcontextlost', e => {
+  e.preventDefault();
+  pauseRendering();
+  scene.hidden = true;
+  fail('Graphics context lost. Waiting for recovery… Reload if this persists.');
+});
+// All GPU resources belong to the lost context. Rebuild from the original URL.
+canvas.addEventListener('webglcontextrestored', () => location.reload());
 function frame(now){
+  pendingFrame = null;
   const dt = Math.min(0.05, (now-last)/1000); last = now;
   tSim += dt;
   const t = FIXED_T!==null ? FIXED_T : tSim;
   if (!drag){ cam.yaw += cam.vy*0.9; cam.pitch += cam.vp*0.9; cam.vy*=0.9; cam.vp*=0.9; cam.pitch = Math.max(-1.45, Math.min(0.35, cam.pitch)); }
-  if (!pebReady){ requestAnimationFrame(frame); return; }
   const B = camBasis(t);
 
   runFFT(t*0.9);
@@ -901,6 +976,7 @@ function frame(now){
   target(hdrRT); gl.disable(gl.BLEND); gl.useProgram(pMain.p);
   bindT(0,surfRT.t); bindT(1,causRT.t); bindT(2,pebTex); bindT(3,ripN.t);
   const u = pMain.u;
+  gl.uniform1f(u.uDensity, density);
   gl.uniform1i(u.uSurf,0); gl.uniform1i(u.uCaus,1); gl.uniform1i(u.uPeb,2); gl.uniform1i(u.uRip,3);
   gl.uniform3fv(u.uCam, B.pos); gl.uniform3fv(u.uR, B.r); gl.uniform3fv(u.uU, B.u); gl.uniform3fv(u.uF, B.f); gl.uniform3fv(u.uSun, SUNV);
   gl.uniform1f(u.uTanF, Math.tan(VFOV/2)); gl.uniform1f(u.uAspect, W/H); gl.uniform1f(u.uL, L); gl.uniform1f(u.uDepth, DEPTH); gl.uniform1f(u.uTime, t);
@@ -917,10 +993,9 @@ function frame(now){
     }
     if (DEBUG && frames%15===0) $dbg.textContent = `${(1000/ftAvg).toFixed(0)} fps · ${W}×${H} · q ${quality.toFixed(2)}`;
   }
-  if (FIXED_T!==null){ window.__frames = (window.__frames||0)+1; if (window.__frames < FRAME_LIMIT) requestAnimationFrame(frame); return; }
-  requestAnimationFrame(frame);
+  if (FIXED_T !== null) window.__frames = (window.__frames || 0) + 1;
+  scheduleFrame();
 }
-requestAnimationFrame(frame);
 </script>
 <!-- Pebble bed texture: procedurally generated, seamless 1024x1024 JPEG (tools/make_pebbles.py), base64 -->
 <script id="pebbles-texture" type="text/plain">
