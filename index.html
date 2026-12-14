@@ -88,6 +88,7 @@ var Clearwater = (() => {
   var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
   var __getOwnPropNames = Object.getOwnPropertyNames;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
   var __export = (target, all) => {
     for (var name in all)
       __defProp(target, name, { get: all[name], enumerable: true });
@@ -101,14 +102,19 @@ var Clearwater = (() => {
     return to;
   };
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+  var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
   // src/index.ts
   var index_exports = {};
   __export(index_exports, {
+    AdaptiveQuality: () => AdaptiveQuality,
+    RenderLoop: () => RenderLoop,
     advanceCamera: () => advanceCamera,
+    bindInput: () => bindInput,
     cameraBasis: () => cameraBasis,
     isTap: () => isTap,
     moveCamera: () => moveCamera,
+    projectDrop: () => projectDrop,
     readOptions: () => readOptions,
     sceneState: () => sceneState
   });
@@ -193,10 +199,134 @@ var Clearwater = (() => {
     ];
     return { f, r: r2, u: u2, pos };
   }
+
+  // src/input.ts
+  function bindInput(canvas, cam, tap, finish) {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let drag = null;
+    function cancel() {
+      drag = null;
+    }
+    canvas.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (drag) return;
+        canvas.setPointerCapture(e.pointerId);
+        drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: e };
+      },
+      { signal }
+    );
+    canvas.addEventListener(
+      "pointermove",
+      (e) => {
+        if (drag?.id !== e.pointerId) return;
+        moveCamera(
+          cam,
+          e.clientX - drag.x,
+          e.clientY - drag.y,
+          Math.min(canvas.clientWidth, canvas.clientHeight)
+        );
+        drag.x = e.clientX;
+        drag.y = e.clientY;
+      },
+      { signal }
+    );
+    canvas.addEventListener(
+      "pointerup",
+      (e) => {
+        if (drag?.id !== e.pointerId) return;
+        const { start } = drag;
+        if (isTap(
+          e.clientX - start.clientX,
+          e.clientY - start.clientY,
+          e.timeStamp - start.timeStamp
+        ))
+          tap(e.clientX, e.clientY);
+        cancel();
+        finish();
+      },
+      { signal }
+    );
+    for (const name of ["pointercancel", "lostpointercapture"])
+      canvas.addEventListener(
+        name,
+        (e) => {
+          if (drag?.id === e.pointerId) cancel();
+        },
+        { signal }
+      );
+    return {
+      get dragging() {
+        return !!drag;
+      },
+      cancel,
+      dispose() {
+        cancel();
+        controller.abort();
+      }
+    };
+  }
+  function projectDrop(nx, ny, B, fov, aspect, center, size) {
+    const tf = Math.tan(fov / 2);
+    const d = B.f.map((x, i) => x + nx * aspect * tf * B.r[i] + ny * tf * B.u[i]);
+    if (!(d[1] < -0.01)) return null;
+    const t = -B.pos[1] / d[1];
+    const u = (B.pos[0] + d[0] * t - center[0]) / size + 0.5;
+    const v = (B.pos[2] + d[2] * t - center[1]) / size + 0.5;
+    if (u < 0.05 || u > 0.95 || v < 0.05 || v > 0.95) return null;
+    return [u, v, 0.022, 0.07];
+  }
+
+  // src/loop.ts
+  var RenderLoop = class {
+    constructor(scheduler, ready, render) {
+      this.scheduler = scheduler;
+      this.ready = ready;
+      this.render = render;
+      __publicField(this, "pending", null);
+      __publicField(this, "last", null);
+      __publicField(this, "elapsed", 0);
+      __publicField(this, "tick", (now) => {
+        this.pending = null;
+        if (!this.ready()) return this.pause();
+        const dt = Math.min(0.05, Math.max(0, (now - (this.last ?? now)) / 1e3));
+        this.last = now;
+        this.elapsed += dt;
+        this.render(this.elapsed, dt);
+        this.schedule();
+      });
+    }
+    schedule() {
+      if (this.pending === null && this.ready())
+        this.pending = this.scheduler.requestAnimationFrame(this.tick);
+    }
+    pause() {
+      if (this.pending !== null)
+        this.scheduler.cancelAnimationFrame(this.pending);
+      this.pending = null;
+      this.last = null;
+    }
+  };
+  var AdaptiveQuality = class {
+    constructor() {
+      __publicField(this, "frames", 0);
+      __publicField(this, "averageMs", 16);
+    }
+    sample(dt, quality) {
+      this.averageMs = this.averageMs * 0.95 + dt * 1e3 * 0.05;
+      if (++this.frames <= 90) return quality;
+      let next = quality;
+      if (this.averageMs > 21) next = Math.max(0.42, quality * 0.87);
+      else if (this.averageMs < 14.5) next = Math.min(1, quality * 1.06);
+      if (next !== quality) this.frames = 0;
+      return next;
+    }
+  };
   return __toCommonJS(index_exports);
 })();
 // END modules
-const {readOptions, sceneState, moveCamera, advanceCamera, cameraBasis, isTap} = Clearwater;
+const {readOptions, sceneState, bindInput, advanceCamera, cameraBasis, projectDrop, RenderLoop, AdaptiveQuality} = Clearwater;
 const options = readOptions(Q);
 const {time: FIXED_T, frames: FRAME_LIMIT} = options;
 const DEBUG = Q.has('debug');
@@ -484,7 +614,7 @@ function renderCaustics(sun){
 /* ---------------- Pebbles ---------------- */
 const pebTex = tex(1024, 1024, gl.SRGB8_ALPHA8, { wrap:gl.REPEAT, mip:true, aniso:16 });
 let pebReady = false;
-{ const img = new Image(); img.onload = () => { gl.bindTexture(gl.TEXTURE_2D, pebTex); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,img); gl.generateMipmap(gl.TEXTURE_2D); pebReady = true; scheduleFrame(); };
+{ const img = new Image(); img.onload = () => { gl.bindTexture(gl.TEXTURE_2D, pebTex); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,img); gl.generateMipmap(gl.TEXTURE_2D); pebReady = true; loop.schedule(); };
   img.onerror = () => fail('Could not decode the pebble texture.');
   // the texture is embedded as base64 at the very end of this file (keeps it a single self-contained file that also works from file://)
   addEventListener('DOMContentLoaded', () => { img.src = 'data:image/jpeg;base64,' + document.getElementById('pebbles-texture').textContent.trim(); }); }
@@ -984,18 +1114,9 @@ window.addEventListener('keydown', e => {
 updateScene();
 scene.hidden = FIXED_T !== null;
 const cam = { yaw: options.yaw, pitch: options.pitch, vy:0, vp:0, h:1.55 };
-let drag = null, lastTap = null;
-canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); drag = {x:e.clientX, y:e.clientY, x0:e.clientX, y0:e.clientY, t:performance.now()}; });
-canvas.addEventListener('pointermove', e => {
-  if (!drag) return;
-  moveCamera(cam, e.clientX-drag.x, e.clientY-drag.y, Math.min(innerWidth, innerHeight));
-  drag.x = e.clientX; drag.y = e.clientY;
-});
-canvas.addEventListener('pointerup', e => {
-  if (drag && isTap(e.clientX-drag.x0, e.clientY-drag.y0, performance.now()-drag.t)) lastTap = [e.clientX, e.clientY];
-  drag = null; hideHint();
-});
-canvas.addEventListener('pointercancel', () => drag = null);
+let lastTap = null;
+const input = bindInput(canvas, cam, (x,y) => { lastTap = [x,y]; }, hideHint);
+window.addEventListener('pagehide', e => { if (!e.persisted) input.dispose(); });
 const $hint = document.getElementById('hint');
 let hintT = setTimeout(hideHint, 6000);
 function hideHint(){ clearTimeout(hintT); $hint.classList.add('off'); }
@@ -1006,35 +1127,26 @@ const VFOV = 64*Math.PI/180;
 // screen tap -> point on water plane -> drop in ripple sim
 function tapToDrop(sx, sy, B){
   const nx = (sx/innerWidth)*2-1, ny = 1-(sy/innerHeight)*2;
-  const tf = Math.tan(VFOV/2), asp = W/H;
-  const d = [0,1,2].map(i => B.f[i] + nx*asp*tf*B.r[i] + ny*tf*B.u[i]);
-  if (d[1] >= -0.01) return;
-  const t = -B.pos[1]/d[1]; const px = B.pos[0]+d[0]*t, pz = B.pos[2]+d[2]*t;
-  const u = (px - ripCenter[0])/RSIZE + 0.5, v = (pz - ripCenter[1])/RSIZE + 0.5;
-  if (u<0.05||u>0.95||v<0.05||v>0.95) return;
-  drops.push([u, v, 0.022, 0.07]);
+  const drop = projectDrop(nx, ny, B, VFOV, W/H, ripCenter, RSIZE);
+  if (!drop) return;
+  drops.push(drop);
   ripActive = 0;
 }
 
 /* ---------------- Loop ---------------- */
 alloc();
 const $dbg = document.getElementById('dbg'); if (DEBUG) $dbg.hidden = false;
-let t0 = performance.now(), last = t0, acc = 0, frames = 0, ftAvg = 16, tSim = 0;
-let pendingFrame = null;
-function scheduleFrame(){
-  if (pendingFrame !== null || !pebReady || document.hidden || gl.isContextLost()) return;
-  if (FIXED_T !== null && window.__frames >= FRAME_LIMIT) return;
-  pendingFrame = requestAnimationFrame(frame);
-}
+const adaptive = new AdaptiveQuality();
+const loop = new RenderLoop(window, () =>
+  pebReady && !document.hidden && !gl.isContextLost() &&
+  (FIXED_T === null || (window.__frames || 0) < FRAME_LIMIT), frame);
 function pauseRendering(){
-  cancelAnimationFrame(pendingFrame);
-  pendingFrame = null;
-  drag = null;
+  loop.pause();
+  input.cancel();
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) return pauseRendering();
-  last = performance.now();
-  scheduleFrame();
+  if (document.hidden) pauseRendering();
+  else loop.schedule();
 });
 canvas.addEventListener('webglcontextlost', e => {
   e.preventDefault();
@@ -1044,12 +1156,9 @@ canvas.addEventListener('webglcontextlost', e => {
 });
 // All GPU resources belong to the lost context. Rebuild from the original URL.
 canvas.addEventListener('webglcontextrestored', () => location.reload());
-function frame(now){
-  pendingFrame = null;
-  const dt = Math.min(0.05, (now-last)/1000); last = now;
-  tSim += dt;
-  const t = FIXED_T!==null ? FIXED_T : tSim;
-  if (!drag) advanceCamera(cam);
+function frame(elapsed, dt){
+  const t = FIXED_T ?? elapsed;
+  if (!input.dragging) advanceCamera(cam);
   const B = cameraBasis(cam, t, FIXED_T !== null);
 
   runFFT(t*0.9);
@@ -1060,7 +1169,6 @@ function frame(now){
   const dxT = Math.round((want[0]-ripCenter[0])/tx), dzT = Math.round((want[1]-ripCenter[1])/tx);
   if (Q.has('tap') && !window.__tapped){ window.__tapped=1; const [x,y]=Q.get('tap').split(',').map(Number); lastTap=[x,y]; }
   if (lastTap){ tapToDrop(lastTap[0], lastTap[1], B); lastTap = null; }
-  if (drag){ /* stir while dragging lightly? keep camera only */ }
   if (ripActive < 900){
     stepRipples([dxT/RN, dzT/RN]); ripCenter = [ripCenter[0]+dxT*tx, ripCenter[1]+dzT*tx]; ripActive++;
   } else { ripCenter = [ripCenter[0]+dxT*tx, ripCenter[1]+dzT*tx]; }
@@ -1080,15 +1188,12 @@ function frame(now){
 
   // adaptive resolution
   if (FIXED_T===null){
-    ftAvg = ftAvg*0.95 + (dt*1000)*0.05; frames++;
-    if (frames > 90){
-      if (ftAvg > 21 && quality > 0.42){ quality = Math.max(0.42, quality*0.87); alloc(); frames = 0; }
-      else if (ftAvg < 14.5 && quality < 1.0){ quality = Math.min(1.0, quality*1.06); alloc(); frames = 0; }
-    }
+    const next = adaptive.sample(dt, quality);
+    if (next !== quality){ quality = next; alloc(); }
+    const {frames, averageMs: ftAvg} = adaptive;
     if (DEBUG && frames%15===0) $dbg.textContent = `${(1000/ftAvg).toFixed(0)} fps · ${W}×${H} · q ${quality.toFixed(2)}`;
   }
   if (FIXED_T !== null) window.__frames = (window.__frames || 0) + 1;
-  scheduleFrame();
 }
 </script>
 <!-- Pebble bed texture: procedurally generated, seamless 1024x1024 JPEG (tools/make_pebbles.py), base64 -->

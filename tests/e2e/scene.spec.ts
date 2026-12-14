@@ -20,7 +20,7 @@ test("reference: fixed water frame", async ({ page }) => {
   );
   await expect(page.locator("#err")).toBeEmpty();
   expect(
-    await page.evaluate("[pendingFrame,scene.hidden,gl.getError()]"),
+    await page.evaluate("[loop.pending,scene.hidden,gl.getError()]"),
   ).toEqual([null, true, 0]);
   await expect(page.locator("canvas")).toHaveScreenshot("water.png", {
     maxDiffPixelRatio: 0.005,
