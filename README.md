@@ -56,7 +56,7 @@ MIT License, see [LICENSE](LICENSE).
 ## Development checks
 
 Opening `index.html` still needs no build. For development use Node 22 and `npm ci`.
-Edit modules in `src/` (options, vector math, scene, camera, pointer input and frame scheduling), then run `npm run build` to bundle `src/index.ts` into the standalone HTML with esbuild.
+Edit modules in `src/` (options, vector math, scene, camera, pointer input, frame scheduling and WebGL helpers), then run `npm run build` to bundle `src/index.ts` into the standalone HTML with esbuild.
 Commit both files. `npm test` checks synchronization before running Vitest.
 
 - `npm run coverage` measures extracted modules in `src/`, not the inline renderer or shaders.
