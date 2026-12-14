@@ -27,6 +27,8 @@
         Light</button
       ><button type="button" aria-controls="sky" aria-pressed="false">
         Sky</button
+      ><button type="button" aria-controls="weather" aria-pressed="false">
+        Weather</button
       ><button type="button" aria-controls="display" aria-pressed="false">
         Display
       </button>
@@ -171,6 +173,33 @@
           value="0"
       /></label>
       <p>Turn off Time of day to position the sun manually in Light.</p>
+    </section>
+    <section id="weather" hidden>
+      <label
+        >Weather preset<select id="weatherPreset">
+          <option value="custom" disabled>Custom</option>
+          <option value="clear">Clear</option>
+          <option value="cloudy">Cloudy</option>
+          <option value="rain">Rain</option>
+          <option value="storm">Storm</option>
+          <option value="mist">Mist</option>
+        </select></label
+      >
+      <label for="rain"
+        >Rain intensity<output></output
+        ><input type="range" id="rain" min="0" max="100" value="0" /></label
+      ><label for="wind"
+        >Wind strength<output></output
+        ><input type="range" id="wind" min="0" max="100" value="0" /></label
+      ><label for="bearing"
+        >Wind direction<output></output
+        ><input type="range" id="bearing" min="0" max="360" value="90" /></label
+      ><label for="fog"
+        >Mist density<output></output
+        ><input type="range" id="fog" min="0" max="100" value="0" /></label
+      ><label class="switch"
+        >Lightning flashes<input id="lightning" type="checkbox"
+      /></label>
     </section>
     <section id="display" hidden>
       <label

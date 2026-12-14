@@ -228,6 +228,7 @@ it("restores the running sky clock and accepts pre-sky saves", () => {
   expect(ui.daylight(60)?.moon).toBe(true);
   const old = JSON.parse(localStorage.getItem("clearwater.scene.v1")!);
   delete old.sky;
+  delete old.weather;
   old.density = 120;
   localStorage.setItem("clearwater.scene.v1", JSON.stringify(old));
   ui.dispose();
@@ -236,3 +237,28 @@ it("restores the running sky clock and accepts pre-sky saves", () => {
   expect(ui.daylight(0)).toBeNull();
   expect(ui.state.density).toBe(1.2);
 });
+it("sets weather, customizes rain and resets", () => {
+  const select = get("weatherPreset") as HTMLSelectElement;
+  select.value = "storm";
+  select.dispatchEvent(new Event("input", { bubbles: true }));
+  expect(ui.state.weather.rain).toBe(98);
+  expect(ui.state.clouds).toBe(1);
+  get("lightning").click();
+  expect(select.value).toBe("custom");
+  expect(ui.state.weather.lightning).toBe(true);
+  document.querySelector("form")!.reset();
+  expect(ui.state.weather.rain).toBe(0);
+});
+it.each(["storm", "unknown"])(
+  "loads fixed weather %s with explicit clouds",
+  (preset) => {
+    ui.dispose();
+    ui = mountUI(
+      true,
+      false,
+      new URLSearchParams("weather=" + preset + "&clouds=24"),
+    );
+    expect(ui.state.weather.wind).toBe(preset === "storm" ? 90 : 0);
+    expect(ui.state.clouds).toBe(0.24);
+  },
+);

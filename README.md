@@ -95,3 +95,9 @@ GLSL sources live under `src/shaders/`. Register program pairs in `src/shaders/i
   Only regenerate with `npm run test:visual -- --update-snapshots` after reviewing changes.
 
 Visual checks also cover glare enabled (`?t=5&frames=1&pitch=-0.32`) and the no-post view (`?t=5&frames=1&view=nopost&noglare`).
+
+### Weather
+
+Open **Scene → Weather** and choose Clear, Cloudy, Rain, Storm or Mist. Presets set cloud cover without changing the Sky clock. Adjust wind strength and bearing, rain and fog independently. Lightning is opt-in: a soft pulse every 12 seconds, off in every preset. Try `?weather=storm&pitch=-0.23` or `?weather=mist&hour=6.5`. An explicit `clouds` value overrides the preset.
+
+Gusts drive wave amplitude, ocean displacement, cloud drift and rain slant. Screen-space streaks and GPU ripple impacts share intensity, not individual particle positions. Impacts are seeded per simulation step and keep the local ripple solver awake even without taps. Older scene files load with calm weather.

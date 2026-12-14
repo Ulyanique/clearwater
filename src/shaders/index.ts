@@ -1,6 +1,7 @@
 import fullscreen from "./common/fullscreen.vert?raw";
 import header from "./common/header.glsl?raw";
 import surface from "./water/surface.glsl?raw";
+import weather from "./water/weather.glsl?raw";
 import atmosphere from "./water/atmosphere.glsl?raw";
 import sampling from "./water/sampling.glsl?raw";
 import seabed from "./water/seabed.glsl?raw";
@@ -30,7 +31,7 @@ function pass(fragment: string, name: string) {
 const grid = `const int GRID_SIZE = ${N};\nconst int HALF_GRID = GRID_SIZE / 2;\n`;
 export const shaders = {
   water: pass(
-    surface + atmosphere + sampling + seabed + fresnel + water,
+    surface + weather + atmosphere + sampling + seabed + fresnel + water,
     "water",
   ),
   bright: pass(bright, "bright"),

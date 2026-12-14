@@ -1,3 +1,5 @@
+import { bindWeather } from "./weather";
+import { validateWeather, type Weather } from "../simulation/weather";
 import { paint } from "./range";
 import { bindSky, validateSky, type SkySettings } from "./sky";
 import { sceneState } from "../scene";
@@ -54,9 +56,14 @@ export function bindPanel(
 ) {
   const panel = document.querySelector<HTMLDetailsElement>("#scene")!;
   const form = panel.querySelector("form")!;
+  const weather = bindWeather(form, signal);
   const sky = bindSky(form, signal);
   const settings = {} as Values;
-  const snapshot = () => ({ ...settings, sky: sky.settings() });
+  const snapshot = () => ({
+    ...settings,
+    sky: sky.settings(),
+    weather: weather.read(),
+  });
   const input = (key: keyof Values) =>
     form.elements.namedItem(key) as HTMLInputElement;
   function read() {
@@ -67,6 +74,7 @@ export function bindPanel(
     }
     return {
       ...sceneState(settings),
+      weather: weather.read(),
       clouds: sky.settings().clouds / 100,
       tint: settings.tint / 100,
       waves: settings.waves / 100,
@@ -87,7 +95,12 @@ export function bindPanel(
       }
     }
   }
-  function apply(values: Partial<Values>, atmosphere?: SkySettings) {
+  function apply(
+    values: Partial<Values>,
+    atmosphere?: SkySettings,
+    conditions?: Weather,
+  ) {
+    weather.apply(conditions);
     sky.apply(atmosphere);
     for (const key of fields)
       input(key).value = String(values[key] ?? input(key).defaultValue);
@@ -105,7 +118,7 @@ export function bindPanel(
       )
         throw Error("Invalid scene");
     }
-    apply(data, validateSky(data.sky));
+    apply(data, validateSky(data.sky), validateWeather(data.weather));
   }
   if (!fixed) {
     try {
@@ -167,6 +180,7 @@ export function bindPanel(
   return {
     panel,
     sky,
+    weather,
     restore,
     serialize: () => JSON.stringify(snapshot(), null, 2),
     get state() {

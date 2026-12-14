@@ -1,3 +1,4 @@
+import type { WeatherFrame } from "../simulation/weather";
 import type {
   cameraBasis,
   createDevice,
@@ -35,6 +36,7 @@ export function createWaterPass(
       clouds,
     }: ReturnType<typeof mountUI>["state"],
     sky: ReturnType<ReturnType<typeof mountUI>["daylight"]>,
+    weather: WeatherFrame,
   ) {
     const SUNV = sky?.SUNV ?? manual;
     const { w: W, h: H } = hdrRT;
@@ -54,6 +56,11 @@ export function createWaterPass(
     gl.uniform1f(u.uMoon, sky?.moon ? 1 : 0);
     gl.uniform1f(u.uPower, sky?.power ?? 1);
     gl.uniform1f(u.uClouds, clouds);
+    gl.uniform2f(u.uWind, weather.vx, weather.vz);
+    gl.uniform2f(u.uDrift, weather.x, weather.z);
+    gl.uniform1f(u.uRain, weather.rain);
+    gl.uniform1f(u.uFog, weather.fog);
+    gl.uniform1f(u.uFlash, weather.flash);
     gl.uniform1f(u.uDensity, density);
     gl.uniform1f(u.uTint, tint);
     gl.uniform1f(u.uCaustic, caustic);

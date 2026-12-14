@@ -121,10 +121,12 @@ it("alternates ripple buffers, sleeps after 900 steps and resumes on consecutive
   r.step(view, null);
   expect(r.center[0]).toBe(7);
   expect(draw).toHaveBeenCalledTimes(1800);
+  r.step(view, null, 0.5);
+  expect(draw).toHaveBeenCalledTimes(1802);
   const drop = [0.5, 0.5, 0.022, 0.07];
   r.step(view, drop);
   r.step(view, drop);
-  expect(draw).toHaveBeenCalledTimes(1804);
+  expect(draw).toHaveBeenCalledTimes(1806);
   expect(gl.uniform4f.mock.calls.at(-1)?.slice(1)).toEqual(drop);
   r.dispose();
   r.dispose();

@@ -332,6 +332,7 @@ canvas {
   );
 }
 #scene .sections {
+  gap: 0;
   background: #00141955;
   border-radius: 13px;
   padding: 3px;
@@ -341,7 +342,10 @@ canvas {
   background: none;
   color: #c6dedf;
   border: 0;
-  padding: 7px 4px;
+  width: auto;
+  flex: 1 0 auto;
+  font-size: 12px;
+  padding: 8px 3px;
   border-radius: 10px;
 }
 #scene .sections [aria-pressed="true"],
@@ -409,4 +413,11 @@ body.clean > :not(canvas) {
     #ffad72 73%,
     #383863
   );
+}
+
+@media (max-width: 355px) {
+  #scene .sections button {
+    font-size: 11px;
+    padding-inline: 1px;
+  }
 }

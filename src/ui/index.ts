@@ -32,6 +32,11 @@ export function mountUI(
     { signal: controller.signal },
   );
   const controls = bindPanel(controller.signal, hideHint, fixed);
+  const preset = query.get("weather");
+  if (preset) {
+    controls.weather.preset(preset);
+    controls.panel.querySelector("form")!.dispatchEvent(new Event("input"));
+  }
   const hour = Number(query.get("hour") ?? NaN);
   const clouds = Number(query.get("clouds") ?? NaN);
   if ((hour >= 0 && hour < 24) || (clouds >= 0 && clouds <= 100)) {

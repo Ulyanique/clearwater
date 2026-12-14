@@ -3,6 +3,7 @@ void main(){
   vec3 SUN = DAYLIGHT * mix(vec3(1.12, 0.62, 0.36), vec3(1.), smoothstep(0.14,0.47,uSun.y));
   SUN = mix(SUN,vec3(0.035,0.065,0.135),uMoon)*uPower;
   if(uClouds>0.0) SUN*=1.0-0.86*cloudLayer(uSun);
+  SUN *= 1.0-0.80*uRain;
   vec2 ndc = vUv*2.0-1.0;
   vec3 rd = normalize(uF + ndc.x*uAspect*uTanF*uR + ndc.y*uTanF*uU);
   vec3 wd = rd; wd.y = min(wd.y, -0.0015); wd = normalize(wd);
@@ -94,6 +95,8 @@ void main(){
   vec3 Esun = SUN * Ts * exp(-SIG_T*depthHere/(-sunT.y)) * caus * (-sunT.y) * mix(0.75, 1.0, ao);
   vec3 skyIrr = vec3(0.62, 0.70, 0.78) * PI * 0.22;
   skyIrr *= mix(vec3(1.0),vec3(0.016,0.037,0.082),uNight);
+  skyIrr *= 1.0-0.38*uRain;
+  skyIrr += uFlash*vec3(0.5,0.6,0.85);
   vec3 Esky = skyIrr * exp(-(SIG_A + 0.4*SIG_S)*depthHere*1.25) * ao;
   vec3 Lfloor = alb/PI * (Esun + Esky);
 
@@ -133,5 +136,6 @@ void main(){
   float hz = smoothstep(-0.0005, 0.0015, rd.y);
   col = mix(col, skyc, hz);
 
+  if(uRain+uFog+uFlash>0.0) col=weatherColor(col,rd,dist,hz);
   o = vec4(max(col, 0.0), 1.0);
 }

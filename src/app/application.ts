@@ -1,3 +1,4 @@
+import { WeatherMotion } from "../simulation/weather";
 import { qualityPlan } from "../performance/quality";
 import {
   createDevice,
@@ -179,6 +180,7 @@ export function start(
       );
       const adaptive = new AdaptiveQuality();
       let ready = false;
+      const wind = new WeatherMotion();
       let waveTime = 0;
       let rendered = 0;
       if (fixed) window.__frames = 0;
@@ -215,8 +217,17 @@ export function start(
         profiler?.begin();
         profiler?.pass("Ocean FFT");
         try {
+          const weather = wind.sample(
+            ui.state.weather,
+            t,
+            fixed ? (rendered === 0 ? t : 0) : dt,
+          );
           waveTime += dt * ui.state.speed;
-          ocean.runFFT((options.time ?? waveTime) * 0.9, ui.state.waves);
+          ocean.runFFT(
+            (options.time ?? waveTime) * 0.9,
+            Math.min(1.8, ui.state.waves * (1 + weather.gust * 0.5)),
+            weather,
+          );
           const drop = tap
             ? projectDrop(
                 (tap[0] / innerWidth) * 2 - 1,
@@ -229,9 +240,16 @@ export function start(
               )
             : null;
           if (drop) drop[3] *= ui.state.strength;
-          ripples.step(basis, drop);
+          ripples.step(basis, drop, weather.rain);
           tap = undefined;
-          water(hdr, basis, t, ui.state, ui.daylight(loop.frameSeconds));
+          water(
+            hdr,
+            basis,
+            t,
+            ui.state,
+            ui.daylight(loop.frameSeconds),
+            weather,
+          );
           pipeline.post(
             t,
             ui.state.exposure,

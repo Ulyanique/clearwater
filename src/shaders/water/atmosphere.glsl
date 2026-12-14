@@ -2,7 +2,7 @@ float ridge(float a){ // periodic headland silhouette, elevation in radians (~1.
   return 0.040 + 0.016*sin(a*2.0+0.7) + 0.011*sin(a*5.0+2.1) + 0.006*sin(a*11.0+0.3) + 0.003*sin(a*23.0+1.7);
 }
 float fbm2(vec2 p){ float v=0., a=0.5; for(int i=0;i<4;i++){ v+=a*vnoise(p); p=p*2.03+17.1; a*=0.5; } return v; }
-uniform float uNight, uMoon, uPower, uClouds;
+uniform float uMoon, uPower, uClouds;
 
 // Project the visible hemisphere to a disk; no azimuth seam at the poles.
 float stars(vec3 d){
@@ -15,7 +15,7 @@ float stars(vec3 d){
   return smoothstep(0.92,1.0,seed)*core*smoothstep(0.04,0.26,d.y);
 }
 float cloudLayer(vec3 d){
-  vec2 p = d.xz/(max(d.y,0.0)+0.12)*1.6 + uTime*vec2(0.012,0.004);
+  vec2 p = d.xz/(max(d.y,0.0)+0.12)*1.6 + uTime*vec2(0.012,0.004) - 0.12*uDrift;
   float f = fbm2(p);
   return smoothstep(0.62,0.87,f+uClouds*0.46)*smoothstep(0.0,0.2,uClouds)*smoothstep(0.015,0.14,d.y);
 }
@@ -58,5 +58,7 @@ vec3 sky(vec3 d){
   land = mix(land, hor*0.92, 0.38 + 0.25*back);          // aerial perspective
   float w = fwidth(e)*1.2 + 2e-4;
   c = mix(c, land, smoothstep(r+w, r-w, e) * step(-0.3, e));
+  c *= 1.0-0.55*uRain;
+  c += uFlash*vec3(0.26,0.33,0.54);
   return c;
 }

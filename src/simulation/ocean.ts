@@ -28,13 +28,14 @@ export function createOcean(
 
     const pResolve = prog(...shaders.resolve);
 
-    function runFFT(t: number, height = 1) {
+    function runFFT(t: number, height = 1, drift = { x: 0, z: 0 }) {
       gl.disable(gl.BLEND);
       target(fftA);
       gl.useProgram(pSpec.p);
       bindT(0, h0Tex);
       gl.uniform1i(pSpec.u.uH0, 0);
       gl.uniform1f(pSpec.u.uT, t);
+      gl.uniform2f(pSpec.u.uOffset, (drift.x * 0.22) % L, (drift.z * 0.22) % L);
       gl.uniform1f(pSpec.u.uL, L);
       fullscreen();
       gl.useProgram(pFFT.p);
