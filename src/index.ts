@@ -6,3 +6,4 @@ export { RenderLoop, AdaptiveQuality } from "./loop";
 export { createDevice } from "./webgl/context";
 export { createOcean } from "./simulation/ocean";
 export { mulberry } from "./simulation/random";
+export { createRipples } from "./simulation/ripples";

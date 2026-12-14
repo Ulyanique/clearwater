@@ -1,8 +1,12 @@
 import { expect, it, vi } from "vitest";
-import { createOcean, createDevice } from "../../src";
+import { createRipples, createOcean, createDevice } from "../../src";
 function mock() {
   const gl = {
     RGBA32F: 32,
+    clearColor: vi.fn(),
+    clear: vi.fn(),
+    uniform2f: vi.fn(),
+    uniform4f: vi.fn(),
     texSubImage2D: vi.fn(),
     disable: vi.fn(),
     useProgram: vi.fn(),
@@ -156,4 +160,35 @@ it("rolls back ocean allocations on shader failure", () => {
   expect(() => createOcean(open(), "", "", vi.fn())).toThrow(/spectrum/);
   expect(gl.deleteTexture).toHaveBeenCalledTimes(4);
   expect(gl.deleteFramebuffer).toHaveBeenCalledTimes(3);
+});
+it("alternates ripple buffers, sleeps after 900 steps and resumes on consecutive taps", () => {
+  const { gl, open } = mock();
+  const draw = vi.fn();
+  const r = createRipples(open(), "", "", draw);
+  const view = { pos: [0, 1, 0], f: [0, -1, 0] as [number, number, number] };
+  expect(gl.clear).toHaveBeenCalledTimes(3);
+  for (let i = 0; i < 900; i++) r.step(view, null);
+  expect(draw).toHaveBeenCalledTimes(1800);
+  expect(gl.bindTexture.mock.calls[3][1]).not.toBe(
+    gl.bindTexture.mock.calls[5][1],
+  );
+  view.pos[0] = 7;
+  r.step(view, null);
+  expect(r.center[0]).toBe(7);
+  expect(draw).toHaveBeenCalledTimes(1800);
+  const drop = [0.5, 0.5, 0.022, 0.07];
+  r.step(view, drop);
+  r.step(view, drop);
+  expect(draw).toHaveBeenCalledTimes(1804);
+  expect(gl.uniform4f.mock.calls.at(-1)?.slice(1)).toEqual(drop);
+  r.dispose();
+  r.dispose();
+  expect(gl.deleteFramebuffer).toHaveBeenCalledTimes(3);
+  expect(gl.deleteProgram).toHaveBeenCalledTimes(2);
+});
+it("rolls back ripple targets when initialization fails", () => {
+  const { gl, open } = mock();
+  gl.getShaderParameter.mockReturnValueOnce(false);
+  expect(() => createRipples(open(), "", "", vi.fn())).toThrow(/ripple/);
+  expect(gl.deleteTexture).toHaveBeenCalledTimes(2);
 });

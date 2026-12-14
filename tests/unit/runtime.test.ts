@@ -116,3 +116,19 @@ it("tracks only the captured pointer, handles cancellation and detaches listener
   emit("pointerdown");
   expect(input.dragging).toBe(false);
 });
+import { shiftWindow, TEXEL, RN } from "../../src/simulation/rippleWindow";
+it("quantizes signed camera motion without drift", () => {
+  const center = [0, 0];
+  const view = {
+    pos: [0.49 * TEXEL, 1, -0.51 * TEXEL],
+    f: [0, -1, 0] as [number, number, number],
+  };
+  expect(shiftWindow(center, view)).toEqual([0, -1 / RN]);
+  expect(center).toEqual([0, -TEXEL]);
+  expect(shiftWindow(center, view)).toEqual([0, 0]);
+});
+it("bounds the simulation offset when looking at the horizon", () => {
+  const center = [0, 0];
+  shiftWindow(center, { pos: [0, 1, 0], f: [0, 0, -1] });
+  expect(Math.abs(center[1] + 4.5)).toBeLessThan(TEXEL / 2);
+});

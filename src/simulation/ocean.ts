@@ -1,3 +1,4 @@
+import { resourceScope } from "../webgl/resources";
 import type { createDevice } from "../webgl/context";
 import { N, L, buildSpectrum } from "./spectrum";
 const LOGN = Math.log2(N);
@@ -7,25 +8,11 @@ export function createOcean(
   HEAD: string,
   fullscreen: () => void,
 ) {
-  const { gl, tex, FFT_FMT, bindT, target } = device;
-  const cleanup: (() => void)[] = [];
-  function dispose() {
-    while (cleanup.length) cleanup.pop()!();
-  }
-  function rt(...args: Parameters<typeof device.rt>) {
-    const r = device.rt(...args);
-    cleanup.push(() => device.release(r));
-    return r;
-  }
-  function prog(...args: Parameters<typeof device.prog>) {
-    const program = device.prog(...args);
-    cleanup.push(() => gl.deleteProgram(program.p));
-    return program;
-  }
+  const { gl, FFT_FMT, bindT, target } = device;
+  const { tex, rt, prog, dispose } = resourceScope(device);
   try {
     const data = buildSpectrum();
     const t = tex(N, N, gl.RGBA32F, { filter: gl.NEAREST, wrap: gl.REPEAT });
-    cleanup.push(() => gl.deleteTexture(t));
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RGBA, gl.FLOAT, data);
     const h0Tex = t;
     const fftA = rt(N, N, FFT_FMT, { filter: gl.NEAREST, wrap: gl.REPEAT });

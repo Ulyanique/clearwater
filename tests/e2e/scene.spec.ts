@@ -27,3 +27,12 @@ test("reference: fixed water frame", async ({ page }) => {
     timeout: 30000,
   });
 });
+test("reference: active ripple after tap", async ({ page }) => {
+  await page.goto(url + "?t=5&frames=3&noglare&tap=180,300");
+  await page.waitForFunction("window.__frames === 3");
+  await expect(page.locator("#err")).toBeEmpty();
+  await expect(page.locator("canvas")).toHaveScreenshot("ripple.png", {
+    maxDiffPixels: 50,
+    timeout: 30000,
+  });
+});
