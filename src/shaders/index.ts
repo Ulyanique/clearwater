@@ -1,0 +1,52 @@
+import fullscreen from "./common/fullscreen.vert?raw";
+import header from "./common/header.glsl?raw";
+import surface from "./water/surface.glsl?raw";
+import atmosphere from "./water/atmosphere.glsl?raw";
+import sampling from "./water/sampling.glsl?raw";
+import seabed from "./water/seabed.glsl?raw";
+import fresnel from "./water/fresnel.glsl?raw";
+import water from "./water/water.frag?raw";
+import bright from "./post/bright.frag?raw";
+import streak from "./post/streak.frag?raw";
+import blur from "./post/blur.frag?raw";
+import copy from "./post/copy.frag?raw";
+import raw from "./post/raw.frag?raw";
+import final from "./post/final.frag?raw";
+import fftGlare from "./post/fftGlare.frag?raw";
+import glareSrc from "./post/glareSrc.frag?raw";
+import glareMul from "./post/glareMul.frag?raw";
+import glareOut from "./post/glareOut.frag?raw";
+import spectrum from "./ocean/spectrum.frag?raw";
+import fft from "./ocean/fft.frag?raw";
+import resolve from "./ocean/resolve.frag?raw";
+import ripple from "./ripples/ripple.frag?raw";
+import rippleNormals from "./ripples/rippleNormals.frag?raw";
+import causticsVertex from "./caustics/caustics.vert?raw";
+import causticsFragment from "./caustics/caustics.frag?raw";
+import { N } from "../simulation/spectrum";
+function pass(fragment: string, name: string) {
+  return [fullscreen, header + fragment, name] as const;
+}
+const grid = `const int GRID_SIZE = ${N};\nconst int HALF_GRID = GRID_SIZE / 2;\n`;
+export const shaders = {
+  water: pass(
+    surface + atmosphere + sampling + seabed + fresnel + water,
+    "water",
+  ),
+  bright: pass(bright, "bright"),
+  streak: pass(streak, "streak"),
+  blur: pass(blur, "blur"),
+  copy: pass(copy, "copy"),
+  raw: pass(raw, "raw"),
+  final: pass(final, "final"),
+  fftGlare: pass(fftGlare, "fftGlare"),
+  glareSrc: pass(glareSrc, "glareSrc"),
+  glareMul: pass(glareMul, "glareMul"),
+  glareOut: pass(glareOut, "glareOut"),
+  spectrum: pass(grid + spectrum, "spectrum"),
+  fft: pass(grid + fft, "fft"),
+  resolve: pass(resolve, "resolve"),
+  ripple: pass(ripple, "ripple"),
+  rippleNormals: pass(rippleNormals, "rippleNormals"),
+  caustics: [causticsVertex, causticsFragment, "caustics"] as const,
+};

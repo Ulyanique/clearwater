@@ -45,3 +45,38 @@ test("reference: raw caustics", async ({ page }) => {
     timeout: 30000,
   });
 });
+test("compiles and links every shader pair on a fresh WebGL2 context", async ({
+  page,
+}) => {
+  await page.goto(url + "?t=5&frames=1&noglare");
+  const programs = await page.evaluate(() => {
+    const registry = (
+      window as Window &
+        typeof globalThis & { Clearwater: typeof import("../../src") }
+    ).Clearwater.shaders;
+    const gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl) throw Error("WebGL2 unavailable");
+    for (const [name, [vs, fs]] of Object.entries(registry)) {
+      const program = gl.createProgram();
+      for (const [type, src] of [
+        [gl.VERTEX_SHADER, vs],
+        [gl.FRAGMENT_SHADER, fs],
+      ] as const) {
+        const shader = gl.createShader(type);
+        if (!shader) throw Error(`Cannot create shader for ${name}`);
+        gl.shaderSource(shader, src);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
+          throw Error(`${name}: ${gl.getShaderInfoLog(shader)}`);
+        gl.attachShader(program, shader);
+        gl.deleteShader(shader);
+      }
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+        throw Error(`${name}: ${gl.getProgramInfoLog(program)}`);
+      gl.deleteProgram(program);
+    }
+    return Object.keys(registry);
+  });
+  expect(programs).toHaveLength(17);
+});

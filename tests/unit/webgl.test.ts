@@ -154,7 +154,7 @@ it("releases partial targets on allocation and completeness errors", () => {
 it("runs two eight-stage transforms and releases the ocean exactly once", () => {
   const { gl, open } = mock();
   const draw = vi.fn();
-  const ocean = createOcean(open(), "", "", draw);
+  const ocean = createOcean(open(), draw);
   ocean.runFFT(5);
   expect(draw).toHaveBeenCalledTimes(18);
   const passes = gl.uniform1i.mock.calls.slice(2, -1).map((call) => call[1]);
@@ -173,14 +173,14 @@ it("runs two eight-stage transforms and releases the ocean exactly once", () => 
 it("rolls back ocean allocations on shader failure", () => {
   const { gl, open } = mock();
   gl.getShaderParameter.mockReturnValueOnce(false);
-  expect(() => createOcean(open(), "", "", vi.fn())).toThrow(/spectrum/);
+  expect(() => createOcean(open(), vi.fn())).toThrow(/spectrum/);
   expect(gl.deleteTexture).toHaveBeenCalledTimes(4);
   expect(gl.deleteFramebuffer).toHaveBeenCalledTimes(3);
 });
 it("alternates ripple buffers, sleeps after 900 steps and resumes on consecutive taps", () => {
   const { gl, open } = mock();
   const draw = vi.fn();
-  const r = createRipples(open(), "", "", draw);
+  const r = createRipples(open(), draw);
   const view = { pos: [0, 1, 0], f: [0, -1, 0] as [number, number, number] };
   expect(gl.clear).toHaveBeenCalledTimes(3);
   for (let i = 0; i < 900; i++) r.step(view, null);
@@ -205,7 +205,7 @@ it("alternates ripple buffers, sleeps after 900 steps and resumes on consecutive
 it("rolls back ripple targets when initialization fails", () => {
   const { gl, open } = mock();
   gl.getShaderParameter.mockReturnValueOnce(false);
-  expect(() => createRipples(open(), "", "", vi.fn())).toThrow(/ripple/);
+  expect(() => createRipples(open(), vi.fn())).toThrow(/ripple/);
   expect(gl.deleteTexture).toHaveBeenCalledTimes(2);
 });
 it("renders additive RGB dispersion and restores state even on draw failure", () => {

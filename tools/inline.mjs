@@ -4,6 +4,7 @@ const html = readFileSync("index.html", "utf8");
 const source = buildSync({
   entryPoints: ["src/index.ts"],
   bundle: true,
+  loader: { ".frag": "text", ".vert": "text", ".glsl": "text" },
   format: "iife",
   globalName: "Clearwater",
   write: false,

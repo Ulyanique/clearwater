@@ -32,8 +32,8 @@ Everything lives in `index.html`, in sections marked `/* ---- Name ---- */`:
 | Ocean spectrum (FFT), `src/simulation/` | `L` patch size, `DEPTH`, `TARGET_SLOPE` wave steepness |
 | Interactive ripples, `src/simulation/` | `RN`, `RSIZE` simulation grid |
 | Caustics, `src/lighting/` | `G` ray grid, `C` caustics resolution, `IORS` per-channel refraction |
-| Main water shader | Fresnel, absorption, seabed shading (GLSL) |
-| Post / Lens diffraction glare | Bloom, glare, tone curve, grain |
+| Main water shader, `src/shaders/water/` | Fresnel, absorption, seabed shading (GLSL) |
+| Post / Lens diffraction glare, `src/shaders/post/` | Bloom, glare, tone curve, grain |
 | Camera & input | `elevation`, `azimuth` sun position, `VFOV` |
 | Loop | Frame loop, adaptive quality |
 
@@ -57,7 +57,7 @@ MIT License, see [LICENSE](LICENSE).
 
 Opening `index.html` still needs no build. For development use Node 22 and `npm ci`.
 Edit modules in `src/` (options, vector math, scene, camera, pointer input, frame scheduling and WebGL helpers), then run `npm run build` to bundle `src/index.ts` into the standalone HTML with esbuild.
-Commit both files. `npm test` checks synchronization before running Vitest.
+GLSL sources live under `src/shaders/`. Register program pairs in `src/shaders/index.ts`; the build embeds them as text without runtime fetches. Commit changed sources and the regenerated HTML together. `npm test` checks synchronization before running Vitest.
 
 - `npm run coverage` measures extracted modules in `src/`, not the inline renderer or shaders.
 - `npm run typecheck` and `npm run lint` check extracted code and tests.
