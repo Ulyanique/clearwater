@@ -59,6 +59,7 @@ MIT License, see [LICENSE](LICENSE).
 
 Opening `index.html` still needs no build. For development use Node 22 and `npm ci`.
 Edit modules in `src/` (options, vector math, scene, camera, pointer input, frame scheduling and WebGL helpers), then run `npm run build` to bundle `src/index.ts` into the standalone HTML with esbuild.
+Edit panel markup, styles and event handlers in `src/ui/`. The build embeds `controls.html` and `styles.css` in the standalone file. UI tests use jsdom; Playwright checks panel layout at 320×480 and 1280×800 with the canvas hidden.
 GLSL sources live under `src/shaders/`. Register program pairs in `src/shaders/index.ts`; the build embeds them as text without runtime fetches. Commit changed sources and the regenerated HTML together. `npm test` checks synchronization before running Vitest.
 
 - `npm run coverage` measures extracted modules in `src/`, not the inline renderer or shaders.

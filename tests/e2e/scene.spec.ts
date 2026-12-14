@@ -6,9 +6,9 @@ test("scene keyboard controls and reset", async ({ page }) => {
   await page.keyboard.press("Tab");
   await page.keyboard.press("ArrowRight");
   await expect(page.locator("output").first()).toHaveText("101%");
-  expect(await page.evaluate("density")).toBe(1.01);
+  expect(await page.evaluate("ui.state.density")).toBe(1.01);
   await page.getByRole("button").click();
-  expect(await page.evaluate("density")).toBe(1);
+  expect(await page.evaluate("ui.state.density")).toBe(1);
   await page.keyboard.press("Escape");
   await expect(page.locator("form")).toBeHidden();
   await expect(page.locator("#err")).toBeEmpty();
@@ -20,7 +20,9 @@ test("reference: fixed water frame", async ({ page }) => {
   );
   await expect(page.locator("#err")).toBeEmpty();
   expect(
-    await page.evaluate("[loop.pending,scene.hidden,gl.getError()]"),
+    await page.evaluate(
+      "[loop.pending,document.querySelector('#scene').hidden,gl.getError()]",
+    ),
   ).toEqual([null, true, 0]);
   await expect(page.locator("canvas")).toHaveScreenshot("water.png", {
     maxDiffPixelRatio: 0.005,
@@ -94,6 +96,25 @@ for (const [name, query] of [
       ).toBe(true);
     await expect(page.locator("canvas")).toHaveScreenshot(`${name}.png`, {
       maxDiffPixels: 50,
+      timeout: 30000,
+    });
+  });
+}
+for (const [name, width, height] of [
+  ["mobile", 320, 480],
+  ["desktop", 1280, 800],
+] as const) {
+  test(`reference: ${name} panel`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    // Isolate layout from animated water and platform-specific GPU timing.
+    await page.goto(url + "?t=5&frames=1&noglare");
+    await page.addStyleTag({ content: "canvas {visibility:hidden}" });
+    await page.locator("#scene").evaluate((el) => {
+      el.removeAttribute("hidden");
+    });
+    await page.locator("summary").click();
+    await expect(page.locator("form")).toBeVisible();
+    await expect(page.locator("#scene")).toHaveScreenshot(`panel-${name}.png`, {
       timeout: 30000,
     });
   });
