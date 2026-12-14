@@ -6,6 +6,9 @@ vec3 sky(vec3 d){
   float e = d.y;
   float mu = dot(d, uSun);
   vec3 zen = vec3(0.11, 0.27, 0.62), hor = vec3(0.66, 0.78, 0.90);
+  float dawn = 1.0-smoothstep(0.14,0.47,uSun.y);
+  hor = mix(hor, vec3(1.18,0.61,0.37), dawn);
+  zen = mix(zen, vec3(0.18,0.15,0.35), dawn);
   vec3 c = mix(hor, zen, pow(clamp(e,0.,1.), 0.42));
   c += vec3(1.0, 0.86, 0.66) * (0.22*pow(max(mu,0.),6.) + 0.30*pow(max(mu,0.),64.) + 1.6*pow(max(mu,0.),2400.));
   // distant headland: pine canopy over pale limestone, softened by ~2 km of air

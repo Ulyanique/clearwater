@@ -28,7 +28,7 @@ export function createOcean(
 
     const pResolve = prog(...shaders.resolve);
 
-    function runFFT(t: number) {
+    function runFFT(t: number, height = 1) {
       gl.disable(gl.BLEND);
       target(fftA);
       gl.useProgram(pSpec.p);
@@ -54,6 +54,7 @@ export function createOcean(
       gl.useProgram(pResolve.p);
       bindT(0, src.t);
       gl.uniform1i(pResolve.u.uSrc, 0);
+      gl.uniform1f(pResolve.u.uHeight, height);
       fullscreen();
       gl.bindTexture(gl.TEXTURE_2D, surfRT.t);
       gl.generateMipmap(gl.TEXTURE_2D);

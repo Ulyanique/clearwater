@@ -43,6 +43,7 @@ export function createPost(
       exposure: number,
       caustics: WebGLTexture,
       every: number,
+      bloomStrength = 1,
     ) {
       if (!buffers) throw Error("Resize postprocessing before rendering");
       const { hdrRT, qA, qB, b1, b2, b2t, streakRT, renderGlare } = buffers;
@@ -51,7 +52,7 @@ export function createPost(
         device.profiler?.pass("Glare");
         renderGlare();
       }
-      if (bloom) {
+      if (bloom && bloomStrength > 0) {
         device.profiler?.pass("Bloom");
         gl.useProgram(pBright.p);
         bindT(0, hdrRT.t);
@@ -111,6 +112,7 @@ export function createPost(
       gl.uniform1i(pFinal.u.uB1, 2);
       gl.uniform1i(pFinal.u.uB2, 3);
       gl.uniform1f(pFinal.u.uExp, exposure);
+      gl.uniform1f(pFinal.u.uBloom, bloomStrength);
       gl.uniform1f(
         pFinal.u.uNoPost,
         view === "nopost" ? 1 : view === "glare" ? 2 : 0,

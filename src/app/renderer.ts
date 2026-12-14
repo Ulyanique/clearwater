@@ -4,7 +4,7 @@ import type {
   createCaustics,
   createRipples,
   createOcean,
-  sceneState,
+  mountUI,
 } from "../index";
 import type { resourceScope } from "../webgl/resources";
 import { shaders } from "../shaders";
@@ -27,7 +27,7 @@ export function createWaterPass(
     hdrRT: ReturnType<Device["rt"]>,
     B: ReturnType<typeof cameraBasis>,
     t: number,
-    { SUNV, density }: ReturnType<typeof sceneState>,
+    { SUNV, density, tint, caustic }: ReturnType<typeof mountUI>["state"],
   ) {
     const { w: W, h: H } = hdrRT;
     device.profiler?.pass("Caustics");
@@ -43,6 +43,8 @@ export function createWaterPass(
     bindT(3, ripples.texture);
     const u = pMain.u;
     gl.uniform1f(u.uDensity, density);
+    gl.uniform1f(u.uTint, tint);
+    gl.uniform1f(u.uCaustic, caustic);
     gl.uniform1i(u.uSurf, 0);
     gl.uniform1i(u.uCaus, 1);
     gl.uniform1i(u.uPeb, 2);

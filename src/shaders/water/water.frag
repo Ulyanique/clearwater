@@ -1,4 +1,6 @@
+uniform float uTint, uCaustic;
 void main(){
+  vec3 SUN = DAYLIGHT * mix(vec3(1.12, 0.62, 0.36), vec3(1.), smoothstep(0.14,0.47,uSun.y));
   vec2 ndc = vUv*2.0-1.0;
   vec3 rd = normalize(uF + ndc.x*uAspect*uTanF*uR + ndc.y*uTanF*uU);
   vec3 wd = rd; wd.y = min(wd.y, -0.0015); wd = normalize(wd);
@@ -85,7 +87,8 @@ void main(){
   float lap = texture(uRip, (S - uRipCenter)/uRipSize + 0.5).a;
   caus *= clamp(1.0/(1.0 + 0.12*depthHere*lap), 0.45, 3.0);
   float ao = mix(0.55, 1.0, smoothstep(0.08, 0.42, hgt));
-  vec3 SIG_T = (SIG_A + SIG_S) * uDensity;
+  if (uCaustic != 1.0) caus = max(vec3(0.), mix(vec3(1.), caus, uCaustic));
+  vec3 SIG_T = (SIG_A + SIG_S) * uDensity * mix(vec3(1.),vec3(2.0,0.82,0.54),uTint);
   vec3 Esun = SUN * Ts * exp(-SIG_T*depthHere/(-sunT.y)) * caus * (-sunT.y) * mix(0.75, 1.0, ao);
   vec3 skyIrr = vec3(0.62, 0.70, 0.78) * PI * 0.22;
   vec3 Esky = skyIrr * exp(-(SIG_A + 0.4*SIG_S)*depthHere*1.25) * ao;

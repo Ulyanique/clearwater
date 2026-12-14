@@ -7,7 +7,7 @@ const float IOR = 1.3335;
 const vec3 SIG_A = vec3(0.40, 0.074, 0.088);
 const vec3 SIG_S = vec3(0.028, 0.052, 0.068);
 uniform float uDensity;
-const vec3 SUN = vec3(1.0, 0.90, 0.74) * 6.0;
+const vec3 DAYLIGHT = vec3(1.0, 0.90, 0.74) * 6.0;
 const float PI = 3.14159265359;
 
 float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }

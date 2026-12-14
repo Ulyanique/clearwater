@@ -5,6 +5,7 @@ import markup from "../../src/ui/controls.html?raw";
 let ui: ReturnType<typeof mountUI>;
 beforeEach(() => {
   vi.useFakeTimers();
+  localStorage.clear();
   document.body.innerHTML = markup;
   ui = mountUI(false, true);
   ui.showPanel();
@@ -72,4 +73,118 @@ it("detaches listeners and cancels timeout", () => {
   ui.stats(16, 1, 1, 1);
   expect(document.querySelector("#dbg")?.textContent).toBe("");
   expect(document.querySelector("details")?.hidden).toBe(true);
+});
+const get = (id: string) => document.getElementById(id)!;
+it("switches groups, applies presets and hides the interface with H", () => {
+  document.querySelector<HTMLButtonElement>('[aria-controls="light"]')!.click();
+  expect(get("water").hidden).toBe(true);
+  expect(get("light").hidden).toBe(false);
+  document.querySelector<HTMLButtonElement>('[data-preset="dawn"]')!.click();
+  expect(ui.state.bloom).toBe(1.55);
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "h" }));
+  expect(document.body.classList.contains("clean")).toBe(true);
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "h" }));
+});
+it("restores local settings but isolates fixed-time captures", () => {
+  document.querySelector<HTMLButtonElement>('[data-preset="swell"]')!.click();
+  ui.dispose();
+  document.body.innerHTML = markup;
+  ui = mountUI(false, false);
+  expect(ui.state.waves).toBe(1.45);
+  ui.dispose();
+  document.body.innerHTML = markup;
+  ui = mountUI(true, false);
+  expect(ui.state.waves).toBe(1);
+  document.querySelector("form")!.reset();
+});
+it("tolerates invalid storage and restricted writes", () => {
+  ui.dispose();
+  localStorage.setItem("clearwater.scene.v1", "{");
+  ui = mountUI(false, false, new URLSearchParams("quality=bad"));
+  const blocked = vi
+    .spyOn(Storage.prototype, "setItem")
+    .mockImplementation(() => {
+      throw Error();
+    });
+  document.querySelector<HTMLButtonElement>('[data-preset="lagoon"]')!.click();
+  blocked.mockRestore();
+  expect(ui.state.tint).toBe(0.75);
+});
+it("exports JSON and captures exactly one frame", () => {
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+  get("save").click();
+  expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe(
+    "clearwater.json",
+  );
+  const canvas = document.createElement("canvas");
+  canvas.toDataURL = vi.fn(() => "data:image/png,");
+  get("capture").click();
+  ui.capture(canvas);
+  ui.capture(canvas);
+  expect(canvas.toDataURL).toHaveBeenCalledOnce();
+  expect((click.mock.contexts[1] as HTMLAnchorElement).download).toBe(
+    "clearwater.png",
+  );
+  click.mockRestore();
+});
+it("validates imported values before mutating the scene", async () => {
+  const file = get("file") as HTMLInputElement;
+  get("load").click();
+  file.dispatchEvent(new Event("change"));
+  document.querySelector("form")!.reset();
+  const data = JSON.parse(localStorage.getItem("clearwater.scene.v1")!);
+  async function load(values: unknown, size = 128) {
+    Object.defineProperty(file, "files", {
+      configurable: true,
+      value: [{ size, text: async () => JSON.stringify(values) }],
+    });
+    file.dispatchEvent(new Event("change"));
+    await Promise.resolve();
+  }
+  await load({ ...data, tint: 55 });
+  expect(ui.state.tint).toBe(0.55);
+  for (const invalid of [{}, { ...data, tint: -1 }, { ...data, tint: 101 }]) {
+    await load(invalid);
+    expect(ui.state.tint).toBe(0.55);
+    expect(get("notice").textContent).toContain("Invalid");
+  }
+  await load(data, 10000);
+  expect(ui.state.tint).toBe(0.55);
+  const late = load(data);
+  ui.dispose();
+  await late;
+  expect(ui.state.tint).toBe(0.55);
+});
+it("handles fullscreen restrictions and exit", () => {
+  get("expand").click();
+  expect(get("notice").textContent).toContain("unavailable");
+  Object.defineProperty(document, "fullscreenElement", {
+    configurable: true,
+    value: document.body,
+  });
+  document.exitFullscreen = vi.fn(async () => {});
+  get("expand").click();
+  expect(document.exitFullscreen).toHaveBeenCalledOnce();
+  Reflect.deleteProperty(document, "fullscreenElement");
+});
+it("applies custom display preferences independently of scene presets", () => {
+  ui.dispose();
+  const query = new URLSearchParams();
+  ui = mountUI(false, false, query);
+  const quality = get("quality") as HTMLSelectElement;
+  quality.value = "custom";
+  quality.dispatchEvent(new Event("input"));
+  expect(get("scaleRow").hidden).toBe(false);
+  get("monitor").click();
+  get("apply").click();
+  expect(query.has("debug")).toBe(true);
+  expect(query.get("scale")).toBe("0.85");
+  quality.value = "low";
+  quality.dispatchEvent(new Event("input"));
+  get("monitor").click();
+  get("apply").click();
+  expect(query.has("noglare")).toBe(true);
+  expect(query.has("debug")).toBe(false);
 });

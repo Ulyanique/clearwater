@@ -10,7 +10,16 @@ Real-time, photoreal shallow water in a single HTML file. WebGL2, no libraries, 
 
 Open `index.html` in a browser, from disk or any static host. Nothing to install.
 
-Open **Scene** to adjust water density, sun elevation, direction and exposure. Escape closes the panel. Rendering pauses in hidden tabs. After WebGL context restoration the renderer rebuilds GPU resources without navigating. Camera angles and scene controls persist; simulation time and ripples restart.
+Open **Scene** and choose Lagoon, Dawn or Swell, or adjust individual controls. Escape closes the panel; H hides and restores the whole interface.
+
+- **Water** — density, turquoise tint, wave height and speed, ripple strength.
+- **Light** — sun elevation and direction, exposure, caustic contrast and bloom. Low sun angles warm the light and sky.
+- **Display** — choose quality, custom scale, glare and the performance monitor. Apply rebuilds GPU resources without navigating, restarting transient ripples. Display options are reflected in the URL when supported.
+- **Save PNG** captures the next rendered frame without the interface. Fullscreen depends on browser and embedding permissions.
+
+Water and light values are saved locally where available. Export/import these ten sliders via JSON under Display. Reset scene restores the sliders, not display preferences. Fixed-time captures bypass local storage.
+
+ Rendering pauses in hidden tabs. After WebGL context restoration the renderer rebuilds GPU resources without navigating. Camera angles and scene controls persist; simulation time and ripples restart.
 
 Needs WebGL2 with float render targets (`EXT_color_buffer_float`). Resolution adapts to keep the frame rate up.
 

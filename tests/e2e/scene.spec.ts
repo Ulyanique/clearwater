@@ -3,11 +3,11 @@ const url = new URL("../../index.html", import.meta.url).href;
 test("scene keyboard controls and reset", async ({ page }) => {
   await page.goto(url + "?noglare");
   await page.locator("summary").click();
-  await page.keyboard.press("Tab");
+  await page.locator("#density").focus();
   await page.keyboard.press("ArrowRight");
   await expect(page.locator("output").first()).toHaveText("101%");
   expect(await page.evaluate("Clearwater.app.state.density")).toBe(1.01);
-  await page.getByRole("button").click();
+  await page.getByRole("button", { name: "Reset scene" }).click();
   expect(await page.evaluate("Clearwater.app.state.density")).toBe(1);
   await page.keyboard.press("Escape");
   await expect(page.locator("form")).toBeHidden();
@@ -176,4 +176,22 @@ test("debug overlay reports live textures even without GPU timers", async ({
       "document.querySelector('canvas').getContext('webgl2').getError()",
     ),
   ).toBe(0);
+});
+test("changes presets and render scale live and saves a PNG", async ({
+  page,
+}) => {
+  await page.goto(url + "?quality=low");
+  await page.locator("summary").click();
+  await page.getByRole("button", { name: "Lagoon" }).click();
+  await expect(page.locator("#density")).toHaveValue("72");
+  await page.getByRole("button", { name: "Display" }).click();
+  await page.locator("#quality").selectOption("custom");
+  await page.locator("#apply").click();
+  await expect(page.locator("canvas")).toHaveAttribute("width", "306");
+  const saved = page.waitForEvent("download");
+  await page.locator("#capture").click();
+  expect((await saved).suggestedFilename()).toBe("clearwater.png");
+  await expect(page.locator("#err")).toBeHidden();
+  await page.reload();
+  await expect(page.locator("#density")).toHaveValue("72");
 });

@@ -245,6 +245,147 @@ canvas:active {
 canvas {
   touch-action: none;
 }
+#scene [hidden] {
+  display: none;
+}
+#scene form {
+  width: min(278px, 100vw - 72px);
+  padding: 16px;
+  background: linear-gradient(145deg, #1b4548cc, #071f29ed);
+  box-shadow:
+    inset 0 1px 0 #ffffff29,
+    0 18px 52px #001d2580;
+  backdrop-filter: blur(26px) saturate(140%);
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+#scene :focus-visible {
+  outline: 2px solid #aef9ec;
+  outline-offset: 2px;
+}
+#scene label {
+  margin: 0 2px 9px;
+}
+#scene select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  background: #103b41;
+  color: white;
+  border: 1px solid #ffffff42;
+  border-radius: 10px;
+  padding: 10px;
+  font: inherit;
+}
+#scene input[type="range"] {
+  appearance: none;
+  background: transparent;
+  height: 22px;
+  touch-action: pan-y;
+}
+#scene input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  background: linear-gradient(
+    to right,
+    #99ebd8 var(--position),
+    #ffffff30 var(--position)
+  );
+  border-radius: 8px;
+}
+#scene input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #e5fff7;
+  box-shadow: 0 2px 6px #021a2380;
+  margin-top: -5.5px;
+}
+#scene .switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+}
+#scene .switch input {
+  width: 19px;
+  height: 19px;
+  margin: 0;
+}
+#scene .actions,
+.sections,
+.presets,
+#scene .pair {
+  display: flex;
+  gap: 6px;
+}
+#scene .presets button {
+  padding: 0 0 7px;
+  overflow: hidden;
+  font-size: 12px;
+}
+#scene .presets [data-preset]:before {
+  content: "";
+  display: block;
+  height: 30px;
+  margin-bottom: 5px;
+  background:
+    radial-gradient(ellipse at 65% 0, #bcf3cd, transparent 65%),
+    linear-gradient(145deg, #4ddbcc, #06747a);
+}
+#scene .presets [data-preset="dawn"]:before {
+  background:
+    radial-gradient(circle at 62% 55%, #ffeeb2 4%, transparent 22%),
+    linear-gradient(170deg, #946a8b, #ffae76 60%, #805f78);
+}
+#scene .presets [data-preset="swell"]:before {
+  background: linear-gradient(
+    165deg,
+    #4b778e,
+    #b1d6d0 43%,
+    #347492 50%,
+    #183755
+  );
+}
+#scene .sections {
+  background: #00141955;
+  border-radius: 13px;
+  padding: 3px;
+  margin: 14px 0 16px;
+}
+#scene .sections button {
+  background: none;
+  color: #c6dedf;
+  border: 0;
+  padding: 7px 4px;
+  border-radius: 10px;
+}
+#scene .sections [aria-pressed="true"],
+#scene #apply {
+  background: #afeede;
+  color: #103537;
+}
+#scene .actions {
+  border-top: 1px solid #ffffff25;
+  padding-top: 12px;
+}
+#scene .actions button[type="button"] {
+  width: 42px;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+#scene .pair {
+  margin: 12px 0;
+}
+#notice:not(:empty) {
+  margin: 10px 0 0;
+  color: #b8f8ef;
+  font-size: 12px;
+}
+body.clean > :not(canvas) {
+  visibility: hidden;
+}
 </style>
   </head>
   <body>
@@ -266,47 +407,182 @@ canvas {
     >Scene
   </summary>
   <form>
-    <label for="density"
-      >Water density <output></output
-      ><input
-        id="density"
-        name="density"
-        type="range"
-        min="50"
-        max="200"
-        value="100"
-    /></label>
-    <label for="elevation"
-      >Sun elevation <output></output
-      ><input
-        id="elevation"
-        name="elevation"
-        type="range"
-        min="8"
-        max="80"
-        value="31"
-    /></label>
-    <label for="azimuth"
-      >Sun direction <output></output
-      ><input
-        id="azimuth"
-        name="azimuth"
-        type="range"
-        min="-180"
-        max="180"
-        value="6"
-    /></label>
-    <label for="exposure"
-      >Exposure <output></output
-      ><input
-        id="exposure"
-        name="exposure"
-        type="range"
-        min="40"
-        max="160"
-        value="100"
-    /></label>
-    <button type="reset">Reset scene</button>
+    <div class="presets" aria-label="Scene presets" role="group">
+      <button type="button" data-preset="lagoon">Lagoon</button
+      ><button type="button" data-preset="dawn">Dawn</button
+      ><button type="button" data-preset="swell">Swell</button>
+    </div>
+    <div class="sections" role="group" aria-label="Settings">
+      <button type="button" aria-controls="water" aria-pressed="true">
+        Water</button
+      ><button type="button" aria-controls="light" aria-pressed="false">
+        Light</button
+      ><button type="button" aria-controls="display" aria-pressed="false">
+        Display
+      </button>
+    </div>
+    <section id="water">
+      <label for="density"
+        >Water density<output></output
+        ><input
+          type="range"
+          id="density"
+          name="density"
+          min="50"
+          max="200"
+          value="100" /></label
+      ><label for="tint"
+        >Turquoise tint<output></output
+        ><input
+          type="range"
+          id="tint"
+          name="tint"
+          min="0"
+          max="100"
+          value="0" /></label
+      ><label for="waves"
+        >Wave height<output></output
+        ><input
+          type="range"
+          id="waves"
+          name="waves"
+          min="0"
+          max="160"
+          value="100" /></label
+      ><label for="speed"
+        >Wave speed<output></output
+        ><input
+          type="range"
+          id="speed"
+          name="speed"
+          min="0"
+          max="200"
+          value="100" /></label
+      ><label for="strength"
+        >Ripple strength<output></output
+        ><input
+          type="range"
+          id="strength"
+          name="strength"
+          min="0"
+          max="180"
+          value="100"
+      /></label>
+    </section>
+    <section id="light" hidden>
+      <label for="elevation"
+        >Sun elevation<output></output
+        ><input
+          type="range"
+          id="elevation"
+          name="elevation"
+          min="8"
+          max="80"
+          value="31" /></label
+      ><label for="azimuth"
+        >Sun direction<output></output
+        ><input
+          type="range"
+          id="azimuth"
+          name="azimuth"
+          min="-180"
+          max="180"
+          value="6" /></label
+      ><label for="exposure"
+        >Exposure<output></output
+        ><input
+          type="range"
+          id="exposure"
+          name="exposure"
+          min="40"
+          max="160"
+          value="100" /></label
+      ><label for="caustic"
+        >Caustic contrast<output></output
+        ><input
+          type="range"
+          id="caustic"
+          name="caustic"
+          min="0"
+          max="150"
+          value="100" /></label
+      ><label for="bloom"
+        >Bloom<output></output
+        ><input
+          type="range"
+          id="bloom"
+          name="bloom"
+          min="0"
+          max="200"
+          value="100"
+      /></label>
+    </section>
+    <section id="display" hidden>
+      <label
+        >Quality<select id="quality">
+          <option value="auto">Auto</option>
+          <option value="low">Low</option>
+          <option value="medium">Medium</option>
+          <option value="high">High</option>
+          <option value="ultra">Ultra</option>
+          <option value="custom">Custom</option>
+        </select></label
+      >
+      <label id="scaleRow" hidden
+        >Render scale <output></output
+        ><input type="range" id="scale" min="42" max="100" value="85"
+      /></label>
+      <label class="switch"
+        >Lens glare<input id="glare" type="checkbox" checked
+      /></label>
+      <label class="switch"
+        >Performance monitor<input id="monitor" type="checkbox"
+      /></label>
+      <button id="apply" type="button">Apply display settings</button>
+      <div class="pair">
+        <button type="button" id="save">Export JSON</button
+        ><button type="button" id="load">Import JSON</button>
+      </div>
+      <input id="file" type="file" accept=".json,application/json" hidden />
+    </section>
+    <div class="actions">
+      <button type="reset">Reset scene</button
+      ><button
+        type="button"
+        id="capture"
+        aria-label="Save PNG"
+        title="Save PNG"
+      >
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+        >
+          <path d="M3 7h4l2-3h6l2 3h4v13H3z" />
+          <circle cx="12" cy="13" r="4" />
+        </svg></button
+      ><button
+        type="button"
+        id="expand"
+        aria-label="Toggle fullscreen"
+        title="Toggle fullscreen"
+      >
+        <svg
+          width="17"
+          height="17"
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+        >
+          <path d="M2 7V2h5m6 0h5v5m0 6v5h-5m-6 0H2v-5" />
+        </svg>
+      </button>
+    </div>
+    <div id="notice" role="status"></div>
   </form>
 </details>
 <div id="hint">Drag to look around · tap the water</div>
@@ -893,10 +1169,10 @@ ${excerpt}`);
   var header_default = "#version 300 es\nprecision highp float; precision highp sampler2D; precision highp int;\nin vec2 vUv; out vec4 o;\n";
 
   // src/shaders/water/surface.glsl?raw
-  var surface_default = "uniform sampler2D uSurf, uCaus, uPeb, uRip;\nuniform vec3 uCam, uR, uU, uF, uSun;\nuniform float uTanF, uAspect, uL, uDepth, uTime, uRipSize;\nuniform vec2 uCausShift, uRipCenter;\n\nconst float IOR = 1.3335;\nconst vec3 SIG_A = vec3(0.40, 0.074, 0.088);\nconst vec3 SIG_S = vec3(0.028, 0.052, 0.068);\nuniform float uDensity;\nconst vec3 SUN = vec3(1.0, 0.90, 0.74) * 6.0;\nconst float PI = 3.14159265359;\n\nfloat hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }\nfloat vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.-2.*f);\n  return mix(mix(hash12(i),hash12(i+vec2(1,0)),u.x), mix(hash12(i+vec2(0,1)),hash12(i+vec2(1,1)),u.x), u.y); }\n";
+  var surface_default = "uniform sampler2D uSurf, uCaus, uPeb, uRip;\nuniform vec3 uCam, uR, uU, uF, uSun;\nuniform float uTanF, uAspect, uL, uDepth, uTime, uRipSize;\nuniform vec2 uCausShift, uRipCenter;\n\nconst float IOR = 1.3335;\nconst vec3 SIG_A = vec3(0.40, 0.074, 0.088);\nconst vec3 SIG_S = vec3(0.028, 0.052, 0.068);\nuniform float uDensity;\nconst vec3 DAYLIGHT = vec3(1.0, 0.90, 0.74) * 6.0;\nconst float PI = 3.14159265359;\n\nfloat hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }\nfloat vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.-2.*f);\n  return mix(mix(hash12(i),hash12(i+vec2(1,0)),u.x), mix(hash12(i+vec2(0,1)),hash12(i+vec2(1,1)),u.x), u.y); }\n";
 
   // src/shaders/water/atmosphere.glsl?raw
-  var atmosphere_default = "float ridge(float a){ // periodic headland silhouette, elevation in radians (~1.5-4 deg)\n  return 0.040 + 0.016*sin(a*2.0+0.7) + 0.011*sin(a*5.0+2.1) + 0.006*sin(a*11.0+0.3) + 0.003*sin(a*23.0+1.7);\n}\nfloat fbm2(vec2 p){ float v=0., a=0.5; for(int i=0;i<4;i++){ v+=a*vnoise(p); p=p*2.03+17.1; a*=0.5; } return v; }\nvec3 sky(vec3 d){\n  float e = d.y;\n  float mu = dot(d, uSun);\n  vec3 zen = vec3(0.11, 0.27, 0.62), hor = vec3(0.66, 0.78, 0.90);\n  vec3 c = mix(hor, zen, pow(clamp(e,0.,1.), 0.42));\n  c += vec3(1.0, 0.86, 0.66) * (0.22*pow(max(mu,0.),6.) + 0.30*pow(max(mu,0.),64.) + 1.6*pow(max(mu,0.),2400.));\n  // distant headland: pine canopy over pale limestone, softened by ~2 km of air\n  float a = atan(d.z, d.x);\n  float r = ridge(a) + 0.0045*(vnoise(vec2(a*260.0, 0.0))-0.5) + 0.002*(vnoise(vec2(a*900.0, 3.0))-0.5);\n  float back = smoothstep(-0.3, 0.95, dot(normalize(vec2(d.x,d.z)+1e-5), normalize(vec2(uSun.x,uSun.z))));\n  float u = clamp(e / max(r, 1e-3), 0.0, 1.0);\n  vec2 q = vec2(a*420.0, e*420.0);\n  float tex = fbm2(q);\n  vec3 pine = vec3(0.045, 0.070, 0.042) * (0.6 + 0.8*tex);\n  vec3 rock = vec3(0.30, 0.28, 0.23) * (0.55 + 0.7*fbm2(q*1.7+5.0));\n  float cliff = smoothstep(0.42, 0.18, u + 0.25*(tex-0.5)) * smoothstep(0.35, 0.75, vnoise(vec2(a*18.0, 1.0)));\n  vec3 land = mix(pine, rock, cliff);\n  land *= mix(1.0, 0.45, back);                         // backlit toward the sun\n  land = mix(land, hor*0.92, 0.38 + 0.25*back);          // aerial perspective\n  float w = fwidth(e)*1.2 + 2e-4;\n  c = mix(c, land, smoothstep(r+w, r-w, e) * step(-0.3, e));\n  return c;\n}\n";
+  var atmosphere_default = "float ridge(float a){ // periodic headland silhouette, elevation in radians (~1.5-4 deg)\n  return 0.040 + 0.016*sin(a*2.0+0.7) + 0.011*sin(a*5.0+2.1) + 0.006*sin(a*11.0+0.3) + 0.003*sin(a*23.0+1.7);\n}\nfloat fbm2(vec2 p){ float v=0., a=0.5; for(int i=0;i<4;i++){ v+=a*vnoise(p); p=p*2.03+17.1; a*=0.5; } return v; }\nvec3 sky(vec3 d){\n  float e = d.y;\n  float mu = dot(d, uSun);\n  vec3 zen = vec3(0.11, 0.27, 0.62), hor = vec3(0.66, 0.78, 0.90);\n  float dawn = 1.0-smoothstep(0.14,0.47,uSun.y);\n  hor = mix(hor, vec3(1.18,0.61,0.37), dawn);\n  zen = mix(zen, vec3(0.18,0.15,0.35), dawn);\n  vec3 c = mix(hor, zen, pow(clamp(e,0.,1.), 0.42));\n  c += vec3(1.0, 0.86, 0.66) * (0.22*pow(max(mu,0.),6.) + 0.30*pow(max(mu,0.),64.) + 1.6*pow(max(mu,0.),2400.));\n  // distant headland: pine canopy over pale limestone, softened by ~2 km of air\n  float a = atan(d.z, d.x);\n  float r = ridge(a) + 0.0045*(vnoise(vec2(a*260.0, 0.0))-0.5) + 0.002*(vnoise(vec2(a*900.0, 3.0))-0.5);\n  float back = smoothstep(-0.3, 0.95, dot(normalize(vec2(d.x,d.z)+1e-5), normalize(vec2(uSun.x,uSun.z))));\n  float u = clamp(e / max(r, 1e-3), 0.0, 1.0);\n  vec2 q = vec2(a*420.0, e*420.0);\n  float tex = fbm2(q);\n  vec3 pine = vec3(0.045, 0.070, 0.042) * (0.6 + 0.8*tex);\n  vec3 rock = vec3(0.30, 0.28, 0.23) * (0.55 + 0.7*fbm2(q*1.7+5.0));\n  float cliff = smoothstep(0.42, 0.18, u + 0.25*(tex-0.5)) * smoothstep(0.35, 0.75, vnoise(vec2(a*18.0, 1.0)));\n  vec3 land = mix(pine, rock, cliff);\n  land *= mix(1.0, 0.45, back);                         // backlit toward the sun\n  land = mix(land, hor*0.92, 0.38 + 0.25*back);          // aerial perspective\n  float w = fwidth(e)*1.2 + 2e-4;\n  c = mix(c, land, smoothstep(r+w, r-w, e) * step(-0.3, e));\n  return c;\n}\n";
 
   // src/shaders/water/sampling.glsl?raw
   var sampling_default = "vec4 texBS(sampler2D t, vec2 uv){ // cubic B-spline filtering in 4 bilinear taps: smooth slopes -> smooth highlights\n  vec2 ts = vec2(textureSize(t,0)); vec2 p = uv*ts - 0.5; vec2 f = fract(p); p = floor(p);\n  vec2 f2 = f*f, f3 = f2*f;\n  vec2 w0 = (-f3 + 3.0*f2 - 3.0*f + 1.0)/6.0, w1 = (3.0*f3 - 6.0*f2 + 4.0)/6.0;\n  vec2 w2 = (-3.0*f3 + 3.0*f2 + 3.0*f + 1.0)/6.0, w3 = f3/6.0;\n  vec2 g0 = w0+w1, g1 = w2+w3; vec2 h0 = (w1/g0 - 0.5 + p)/ts, h1 = (w3/g1 + 1.5 + p)/ts;\n  return (texture(t, vec2(h0.x,h0.y))*g0.x + texture(t, vec2(h1.x,h0.y))*g1.x)*g0.y\n       + (texture(t, vec2(h0.x,h1.y))*g0.x + texture(t, vec2(h1.x,h1.y))*g1.x)*g1.y;\n}\n";
@@ -908,7 +1184,7 @@ ${excerpt}`);
   var fresnel_default = "float fresnel(float ci, float n){\n  ci = clamp(ci, 0.0, 1.0);\n  float st2 = (1.0-ci*ci)/(n*n); if (st2 >= 1.0) return 1.0;\n  float ct = sqrt(1.0-st2);\n  float rs = (ci - n*ct)/(ci + n*ct), rp = (n*ci - ct)/(n*ci + ct);\n  return 0.5*(rs*rs + rp*rp);\n}\n";
 
   // src/shaders/water/water.frag?raw
-  var water_default = "void main(){\n  vec2 ndc = vUv*2.0-1.0;\n  vec3 rd = normalize(uF + ndc.x*uAspect*uTanF*uR + ndc.y*uTanF*uU);\n  vec3 wd = rd; wd.y = min(wd.y, -0.0015); wd = normalize(wd);\n\n  // ---- surface intersection (height field, fixed-point) ----\n  float t = -uCam.y / wd.y;\n  vec2 xz; vec4 A; vec4 B; vec4 R;\n  const mat2 M = mat2(0.8, -0.6, 0.6, 0.8);\n  const float SC = 0.41, WB = 0.10;\n  float hsum = 0.0;\n  for (int i=0;i<3;i++){\n    xz = uCam.xz + wd.xz*t;\n    A = texture(uSurf, xz/uL);\n    B = texture(uSurf, (M*xz)/(uL*SC) + 0.37);\n    vec2 ruv = (xz - uRipCenter)/uRipSize + 0.5;\n    R = texture(uRip, ruv);\n    hsum = A.x + WB*SC*B.x + R.x;\n    t = (hsum - uCam.y) / wd.y;\n  }\n  vec3 P = uCam + wd*t;\n  A = texBS(uSurf, P.xz/uL);\n  B = texBS(uSurf, (M*P.xz)/(uL*SC) + 0.37);\n  vec2 slope = A.yz + WB*(transpose(M)*B.yz) + R.yz;\n  const mat2 M2 = mat2(0.28, 0.96, -0.96, 0.28);\n  vec4 Cm = texture(uSurf, (M2*P.xz)/(uL*0.13) + 0.71);\n  slope += 0.13*exp(-t*0.18)*(transpose(M2)*Cm.yz);\n  float var = max(A.w - dot(A.yz,A.yz), 0.0) + WB*WB*max(B.w - dot(B.yz,B.yz), 0.0);\n  vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));\n  float dist = t;\n\n  vec3 v = -wd;\n  float nv = dot(n, v);\n  if (nv < 0.02) { n = normalize(n + v*(0.02-nv)); nv = dot(n,v); }\n  float F = fresnel(nv, IOR);\n\n  // ---- reflection ----\n  vec3 rr = reflect(wd, n); rr.y = abs(rr.y);\n  vec3 refl = sky(rr) * 1.25;\n\n  // sun glints: GGX with slope-variance widening (LEAN-style)\n  float a2 = 0.00012 + 1.2*var;\n  vec3 h = normalize(v + uSun);\n  float nh = max(dot(n,h),0.0), nl = max(dot(n,uSun),0.0);\n  float c2 = max(nh*nh, 1e-4); float tan2 = (1.0-c2)/c2;\n  float D = exp(-tan2/a2)/(PI*a2*c2*c2);             // Beckmann: no long GGX tail, crisp glints\n  float Vis = 0.5/(nl*sqrt(nv*nv*(1.0-a2)+a2) + nv*sqrt(nl*nl*(1.0-a2)+a2) + 1e-5);\n  float Fh = fresnel(max(dot(h,v),0.0), IOR);\n  vec3 spec = SUN * min(D*Vis*Fh*nl, 12000.0);\n\n  // ---- refraction / underwater ----\n  vec3 tr = refract(wd, n, 1.0/IOR);\n  float fy = -floorDepth(P.xz);\n  float s = (fy - P.y)/tr.y; vec3 FP = P + tr*s;\n  for (int i=0;i<2;i++){ fy = -floorDepth(FP.xz); s = (fy - P.y)/tr.y; FP = P + tr*s; }\n  s = max(s, 0.0);\n\n  // bottom made of zones: fine pebbles, coarse cobbles, and sand that fills the gaps first\n  float hgt, hgt2;\n  vec3 pf = pebbles(FP.xz, 1.0, hgt);\n  vec3 pc = pebbles(FP.xz.yx*vec2(-1.0,1.0) + 5.3, 1.7, hgt2);\n  float coarse = smoothstep(0.45, 0.62, fbm2(FP.xz*0.21 + 40.0));\n  vec3 alb = mix(pf, pc, coarse); hgt = mix(hgt, hgt2, coarse);\n  float zone = fbm2(FP.xz*0.16 + 3.0) + 0.10*(vnoise(FP.xz*2.5)-0.5);\n  float sandM = smoothstep(hgt + 0.02, hgt + 0.16, (zone - 0.46)*1.6);\n  float marks = 0.5 + 0.5*sin(dot(FP.xz, vec2(0.93, 0.37))*16.0 + 3.0*vnoise(FP.xz*0.8));\n  vec3 sand = vec3(0.60, 0.55, 0.44) * (0.82 + 0.22*vnoise(FP.xz*40.0) + 0.10*marks);\n  sand = sand*sand*1.4; // to linear-ish, matching the texture\n  alb = mix(alb, sand, sandM); hgt = mix(hgt, 0.42 + 0.05*marks, sandM);\n  alb = mix(vec3(dot(alb,vec3(0.3,0.55,0.15))), alb, 0.8) * vec3(1.10, 1.0, 0.86);\n  // large-scale variation: sun-bleached patches, darker weedy hollows, a hint of olive film\n  float big = vnoise(FP.xz*0.45) * 0.65 + vnoise(FP.xz*1.3+3.1) * 0.35;\n  float weed = smoothstep(0.55, 0.85, vnoise(FP.xz*0.32 + 11.0));\n  alb *= mix(0.62, 1.22, big);\n  alb = mix(alb, alb*vec3(0.55, 0.62, 0.40), weed*0.7); alb = mix(vec3(0.30,0.29,0.27), pow(alb, vec3(1.2)), 0.72) * 0.6;\n\n  vec3 sunT = refract(-uSun, vec3(0,1,0), 1.0/IOR);\n  float Ts = 1.0 - fresnel(uSun.y, IOR);\n  float depthHere = max(P.y - FP.y, 0.0);\n  // relief: nudge caustic lookup by pseudo height along the sun path; darken gaps a little\n  vec2 cuv = (FP.xz - uCausShift + sunT.xz/(-sunT.y)*(hgt-0.35)*0.05)/uL;\n  vec3 caus = texture(uCaus, cuv, 1.0).rgb;\n  // touch ripples focus light too: first-order lensing from the local curvature where the sun ray entered\n  vec2 S = FP.xz - sunT.xz*depthHere/(-sunT.y);\n  float lap = texture(uRip, (S - uRipCenter)/uRipSize + 0.5).a;\n  caus *= clamp(1.0/(1.0 + 0.12*depthHere*lap), 0.45, 3.0);\n  float ao = mix(0.55, 1.0, smoothstep(0.08, 0.42, hgt));\n  vec3 SIG_T = (SIG_A + SIG_S) * uDensity;\n  vec3 Esun = SUN * Ts * exp(-SIG_T*depthHere/(-sunT.y)) * caus * (-sunT.y) * mix(0.75, 1.0, ao);\n  vec3 skyIrr = vec3(0.62, 0.70, 0.78) * PI * 0.22;\n  vec3 Esky = skyIrr * exp(-(SIG_A + 0.4*SIG_S)*depthHere*1.25) * ao;\n  vec3 Lfloor = alb/PI * (Esun + Esky);\n\n  vec3 Tv = exp(-SIG_T*s);\n  float cosS = dot(sunT, -tr);\n  float g = 0.8; float ph = (1.0-g*g)/(4.0*PI*pow(1.0+g*g-2.0*g*cosS, 1.5));\n  vec3 Lmid = SUN*Ts*exp(-SIG_T*depthHere*0.5/(-sunT.y))*(ph+0.02) + skyIrr*exp(-SIG_A*depthHere*0.6)/(4.0*PI);\n  vec3 Lin = SIG_S/SIG_T * Lmid * (1.0 - Tv) * 3.2;\n  vec3 under = Lfloor*Tv + Lin;\n  // suspended specks at three depths: tiny sunlit particles that give the water column volume\n  for (int k=0;k<3;k++){\n    float dz = 0.22 + 0.38*float(k);\n    float tt = dz / max(-tr.y, 0.05);\n    vec2 q = (P.xz + tr.xz*tt)*48.0 + vec2(uTime*(0.05+0.03*float(k)), uTime*0.02) + float(k)*17.0;\n    vec2 id = floor(q), f = fract(q) - 0.5;\n    float r = hash12(id + float(k)*13.1);\n    vec2 of = vec2(hash12(id+3.1), hash12(id+7.7)) - 0.5;\n    float fw = fwidth(q.x) + fwidth(q.y);\n    float dot_ = smoothstep(0.10 + fw, 0.0, length(f - of*0.6)) * step(0.988, r) * step(tt, s);\n    float fade = exp(-SIG_T.g*tt*2.0) * smoothstep(1.2, 0.3, fw);\n    under += dot_ * fade * SUN * Ts * 0.022 * mix(vec3(0.9,1.0,0.95), vec3(0.4,0.35,0.3), step(0.992, r));\n  }\n\n  vec3 col = F*refl + (1.0-F)*under + spec;\n\n  // distant haze over the water\n  float haze = 1.0 - exp(-dist*0.004);\n  float muh = max(dot(normalize(vec3(wd.x,0.0,wd.z)), uSun), 0.0);\n  vec3 hazeC = vec3(0.60, 0.71, 0.82) + vec3(1.0,0.86,0.66)*(0.22*pow(muh,6.0)+0.3*pow(muh,64.0));\n  col = mix(col, hazeC*0.95, haze*0.8);\n\n  // sky above horizon\n  vec3 skyc = sky(rd);\n  float mu = dot(rd, uSun);\n  skyc += SUN*18.0*smoothstep(0.99996, 0.999985, mu);\n  float hz = smoothstep(-0.0005, 0.0015, rd.y);\n  col = mix(col, skyc, hz);\n\n  o = vec4(max(col, 0.0), 1.0);\n}\n";
+  var water_default = "uniform float uTint, uCaustic;\nvoid main(){\n  vec3 SUN = DAYLIGHT * mix(vec3(1.12, 0.62, 0.36), vec3(1.), smoothstep(0.14,0.47,uSun.y));\n  vec2 ndc = vUv*2.0-1.0;\n  vec3 rd = normalize(uF + ndc.x*uAspect*uTanF*uR + ndc.y*uTanF*uU);\n  vec3 wd = rd; wd.y = min(wd.y, -0.0015); wd = normalize(wd);\n\n  // ---- surface intersection (height field, fixed-point) ----\n  float t = -uCam.y / wd.y;\n  vec2 xz; vec4 A; vec4 B; vec4 R;\n  const mat2 M = mat2(0.8, -0.6, 0.6, 0.8);\n  const float SC = 0.41, WB = 0.10;\n  float hsum = 0.0;\n  for (int i=0;i<3;i++){\n    xz = uCam.xz + wd.xz*t;\n    A = texture(uSurf, xz/uL);\n    B = texture(uSurf, (M*xz)/(uL*SC) + 0.37);\n    vec2 ruv = (xz - uRipCenter)/uRipSize + 0.5;\n    R = texture(uRip, ruv);\n    hsum = A.x + WB*SC*B.x + R.x;\n    t = (hsum - uCam.y) / wd.y;\n  }\n  vec3 P = uCam + wd*t;\n  A = texBS(uSurf, P.xz/uL);\n  B = texBS(uSurf, (M*P.xz)/(uL*SC) + 0.37);\n  vec2 slope = A.yz + WB*(transpose(M)*B.yz) + R.yz;\n  const mat2 M2 = mat2(0.28, 0.96, -0.96, 0.28);\n  vec4 Cm = texture(uSurf, (M2*P.xz)/(uL*0.13) + 0.71);\n  slope += 0.13*exp(-t*0.18)*(transpose(M2)*Cm.yz);\n  float var = max(A.w - dot(A.yz,A.yz), 0.0) + WB*WB*max(B.w - dot(B.yz,B.yz), 0.0);\n  vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));\n  float dist = t;\n\n  vec3 v = -wd;\n  float nv = dot(n, v);\n  if (nv < 0.02) { n = normalize(n + v*(0.02-nv)); nv = dot(n,v); }\n  float F = fresnel(nv, IOR);\n\n  // ---- reflection ----\n  vec3 rr = reflect(wd, n); rr.y = abs(rr.y);\n  vec3 refl = sky(rr) * 1.25;\n\n  // sun glints: GGX with slope-variance widening (LEAN-style)\n  float a2 = 0.00012 + 1.2*var;\n  vec3 h = normalize(v + uSun);\n  float nh = max(dot(n,h),0.0), nl = max(dot(n,uSun),0.0);\n  float c2 = max(nh*nh, 1e-4); float tan2 = (1.0-c2)/c2;\n  float D = exp(-tan2/a2)/(PI*a2*c2*c2);             // Beckmann: no long GGX tail, crisp glints\n  float Vis = 0.5/(nl*sqrt(nv*nv*(1.0-a2)+a2) + nv*sqrt(nl*nl*(1.0-a2)+a2) + 1e-5);\n  float Fh = fresnel(max(dot(h,v),0.0), IOR);\n  vec3 spec = SUN * min(D*Vis*Fh*nl, 12000.0);\n\n  // ---- refraction / underwater ----\n  vec3 tr = refract(wd, n, 1.0/IOR);\n  float fy = -floorDepth(P.xz);\n  float s = (fy - P.y)/tr.y; vec3 FP = P + tr*s;\n  for (int i=0;i<2;i++){ fy = -floorDepth(FP.xz); s = (fy - P.y)/tr.y; FP = P + tr*s; }\n  s = max(s, 0.0);\n\n  // bottom made of zones: fine pebbles, coarse cobbles, and sand that fills the gaps first\n  float hgt, hgt2;\n  vec3 pf = pebbles(FP.xz, 1.0, hgt);\n  vec3 pc = pebbles(FP.xz.yx*vec2(-1.0,1.0) + 5.3, 1.7, hgt2);\n  float coarse = smoothstep(0.45, 0.62, fbm2(FP.xz*0.21 + 40.0));\n  vec3 alb = mix(pf, pc, coarse); hgt = mix(hgt, hgt2, coarse);\n  float zone = fbm2(FP.xz*0.16 + 3.0) + 0.10*(vnoise(FP.xz*2.5)-0.5);\n  float sandM = smoothstep(hgt + 0.02, hgt + 0.16, (zone - 0.46)*1.6);\n  float marks = 0.5 + 0.5*sin(dot(FP.xz, vec2(0.93, 0.37))*16.0 + 3.0*vnoise(FP.xz*0.8));\n  vec3 sand = vec3(0.60, 0.55, 0.44) * (0.82 + 0.22*vnoise(FP.xz*40.0) + 0.10*marks);\n  sand = sand*sand*1.4; // to linear-ish, matching the texture\n  alb = mix(alb, sand, sandM); hgt = mix(hgt, 0.42 + 0.05*marks, sandM);\n  alb = mix(vec3(dot(alb,vec3(0.3,0.55,0.15))), alb, 0.8) * vec3(1.10, 1.0, 0.86);\n  // large-scale variation: sun-bleached patches, darker weedy hollows, a hint of olive film\n  float big = vnoise(FP.xz*0.45) * 0.65 + vnoise(FP.xz*1.3+3.1) * 0.35;\n  float weed = smoothstep(0.55, 0.85, vnoise(FP.xz*0.32 + 11.0));\n  alb *= mix(0.62, 1.22, big);\n  alb = mix(alb, alb*vec3(0.55, 0.62, 0.40), weed*0.7); alb = mix(vec3(0.30,0.29,0.27), pow(alb, vec3(1.2)), 0.72) * 0.6;\n\n  vec3 sunT = refract(-uSun, vec3(0,1,0), 1.0/IOR);\n  float Ts = 1.0 - fresnel(uSun.y, IOR);\n  float depthHere = max(P.y - FP.y, 0.0);\n  // relief: nudge caustic lookup by pseudo height along the sun path; darken gaps a little\n  vec2 cuv = (FP.xz - uCausShift + sunT.xz/(-sunT.y)*(hgt-0.35)*0.05)/uL;\n  vec3 caus = texture(uCaus, cuv, 1.0).rgb;\n  // touch ripples focus light too: first-order lensing from the local curvature where the sun ray entered\n  vec2 S = FP.xz - sunT.xz*depthHere/(-sunT.y);\n  float lap = texture(uRip, (S - uRipCenter)/uRipSize + 0.5).a;\n  caus *= clamp(1.0/(1.0 + 0.12*depthHere*lap), 0.45, 3.0);\n  float ao = mix(0.55, 1.0, smoothstep(0.08, 0.42, hgt));\n  if (uCaustic != 1.0) caus = max(vec3(0.), mix(vec3(1.), caus, uCaustic));\n  vec3 SIG_T = (SIG_A + SIG_S) * uDensity * mix(vec3(1.),vec3(2.0,0.82,0.54),uTint);\n  vec3 Esun = SUN * Ts * exp(-SIG_T*depthHere/(-sunT.y)) * caus * (-sunT.y) * mix(0.75, 1.0, ao);\n  vec3 skyIrr = vec3(0.62, 0.70, 0.78) * PI * 0.22;\n  vec3 Esky = skyIrr * exp(-(SIG_A + 0.4*SIG_S)*depthHere*1.25) * ao;\n  vec3 Lfloor = alb/PI * (Esun + Esky);\n\n  vec3 Tv = exp(-SIG_T*s);\n  float cosS = dot(sunT, -tr);\n  float g = 0.8; float ph = (1.0-g*g)/(4.0*PI*pow(1.0+g*g-2.0*g*cosS, 1.5));\n  vec3 Lmid = SUN*Ts*exp(-SIG_T*depthHere*0.5/(-sunT.y))*(ph+0.02) + skyIrr*exp(-SIG_A*depthHere*0.6)/(4.0*PI);\n  vec3 Lin = SIG_S/SIG_T * Lmid * (1.0 - Tv) * 3.2;\n  vec3 under = Lfloor*Tv + Lin;\n  // suspended specks at three depths: tiny sunlit particles that give the water column volume\n  for (int k=0;k<3;k++){\n    float dz = 0.22 + 0.38*float(k);\n    float tt = dz / max(-tr.y, 0.05);\n    vec2 q = (P.xz + tr.xz*tt)*48.0 + vec2(uTime*(0.05+0.03*float(k)), uTime*0.02) + float(k)*17.0;\n    vec2 id = floor(q), f = fract(q) - 0.5;\n    float r = hash12(id + float(k)*13.1);\n    vec2 of = vec2(hash12(id+3.1), hash12(id+7.7)) - 0.5;\n    float fw = fwidth(q.x) + fwidth(q.y);\n    float dot_ = smoothstep(0.10 + fw, 0.0, length(f - of*0.6)) * step(0.988, r) * step(tt, s);\n    float fade = exp(-SIG_T.g*tt*2.0) * smoothstep(1.2, 0.3, fw);\n    under += dot_ * fade * SUN * Ts * 0.022 * mix(vec3(0.9,1.0,0.95), vec3(0.4,0.35,0.3), step(0.992, r));\n  }\n\n  vec3 col = F*refl + (1.0-F)*under + spec;\n\n  // distant haze over the water\n  float haze = 1.0 - exp(-dist*0.004);\n  float muh = max(dot(normalize(vec3(wd.x,0.0,wd.z)), uSun), 0.0);\n  vec3 hazeC = vec3(0.60, 0.71, 0.82) + vec3(1.0,0.86,0.66)*(0.22*pow(muh,6.0)+0.3*pow(muh,64.0));\n  col = mix(col, hazeC*0.95, haze*0.8);\n\n  // sky above horizon\n  vec3 skyc = sky(rd);\n  float mu = dot(rd, uSun);\n  skyc += SUN*18.0*smoothstep(0.99996, 0.999985, mu);\n  float hz = smoothstep(-0.0005, 0.0015, rd.y);\n  col = mix(col, skyc, hz);\n\n  o = vec4(max(col, 0.0), 1.0);\n}\n";
 
   // src/shaders/post/bright.frag?raw
   var bright_default = "uniform sampler2D uSrc; uniform float uThr;\nvoid main(){\n  vec2 px = 1.0/vec2(textureSize(uSrc,0));\n  vec3 c = vec3(0);\n  for (int y=-1;y<=2;y++) for (int x=-1;x<=2;x++) c += texture(uSrc, vUv + (vec2(x,y)-0.5)*px*1.0).rgb;\n  c /= 16.0;\n  float l = max(max(c.r,c.g),c.b);\n  float k = max(l - uThr, 0.0) / max(l, 1e-4);\n  o = vec4(min(c*k, vec3(160.0)), 1);\n}\n";
@@ -926,7 +1202,7 @@ ${excerpt}`);
   var raw_default = "uniform sampler2D uSrc; void main(){ o = texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0); }\n";
 
   // src/shaders/post/final.frag?raw
-  var final_default = "uniform sampler2D uHdr, uStreak, uB1, uB2; uniform float uExp, uTime, uNoPost; uniform vec2 uRes;\nvec3 bicubic(sampler2D t, vec2 uv){\n  vec2 ts = vec2(textureSize(t,0)); vec2 p = uv*ts - 0.5; vec2 f = fract(p); p = floor(p);\n  vec2 w0 = f*(-0.5+f*(1.0-0.5*f)), w1 = 1.0+f*f*(-2.5+1.5*f), w2 = f*(0.5+f*(2.0-1.5*f)), w3 = f*f*(-0.5+0.5*f);\n  vec2 g0 = w0+w1, g1 = w2+w3; vec2 h0 = (w1/g0 - 0.5 + p)/ts, h1 = (w3/g1 + 1.5 + p)/ts;\n  return (texture(t, vec2(h0.x,h0.y)).rgb*g0.x + texture(t, vec2(h1.x,h0.y)).rgb*g1.x)*g0.y + (texture(t, vec2(h0.x,h1.y)).rgb*g0.x + texture(t, vec2(h1.x,h1.y)).rgb*g1.x)*g1.y;\n}\nvec3 aces(vec3 x){ const float a=2.51,b=0.03,c=2.43,d=0.59,e=0.14; return clamp((x*(a*x+b))/(x*(c*x+d)+e),0.,1.); }\nfloat hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }\nvoid main(){\n  vec2 uv = vUv;\n  // faint lateral chromatic aberration, like a phone lens\n  vec2 cc = uv-0.5; float ca = 0.0012*dot(cc,cc)*4.0;\n  vec3 c;\n  c.r = texture(uHdr, uv + cc*ca).r; c.g = texture(uHdr, uv).g; c.b = texture(uHdr, uv - cc*ca).b;\n  if (uNoPost < 0.5) c += texture(uStreak, uv).rgb * 0.9;\n  if (uNoPost < 0.5) c += texture(uB1, uv).rgb * 0.035 + bicubic(uB2, uv) * 0.035;\n  if (uNoPost > 1.5) c = texture(uStreak, uv).rgb * 0.55 * 20.0;\n  c *= uExp;\n  float vig = 1.0 - 0.22*dot(cc*vec2(1.0,0.8), cc*vec2(1.0,0.8))*2.2;\n  c *= vig;\n  c = aces(c);\n  float lum = dot(c, vec3(0.2126,0.7152,0.0722));\n  c = mix(vec3(lum), c, 0.90);\n  c = mix(c, c*vec3(0.96,1.0,1.05), 1.0 - smoothstep(0.0, 0.35, lum));\n  c = pow(c, vec3(1.0/2.2));\n  float g = hash(gl_FragCoord.xy + fract(uTime*7.13)*917.0) - 0.5;\n  c += g * 0.018 * (1.0 - c*0.6);\n  o = vec4(c, 1);\n}\n";
+  var final_default = "uniform float uBloom;\nuniform sampler2D uHdr, uStreak, uB1, uB2; uniform float uExp, uTime, uNoPost; uniform vec2 uRes;\nvec3 bicubic(sampler2D t, vec2 uv){\n  vec2 ts = vec2(textureSize(t,0)); vec2 p = uv*ts - 0.5; vec2 f = fract(p); p = floor(p);\n  vec2 w0 = f*(-0.5+f*(1.0-0.5*f)), w1 = 1.0+f*f*(-2.5+1.5*f), w2 = f*(0.5+f*(2.0-1.5*f)), w3 = f*f*(-0.5+0.5*f);\n  vec2 g0 = w0+w1, g1 = w2+w3; vec2 h0 = (w1/g0 - 0.5 + p)/ts, h1 = (w3/g1 + 1.5 + p)/ts;\n  return (texture(t, vec2(h0.x,h0.y)).rgb*g0.x + texture(t, vec2(h1.x,h0.y)).rgb*g1.x)*g0.y + (texture(t, vec2(h0.x,h1.y)).rgb*g0.x + texture(t, vec2(h1.x,h1.y)).rgb*g1.x)*g1.y;\n}\nvec3 aces(vec3 x){ const float a=2.51,b=0.03,c=2.43,d=0.59,e=0.14; return clamp((x*(a*x+b))/(x*(c*x+d)+e),0.,1.); }\nfloat hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }\nvoid main(){\n  vec2 uv = vUv;\n  // faint lateral chromatic aberration, like a phone lens\n  vec2 cc = uv-0.5; float ca = 0.0012*dot(cc,cc)*4.0;\n  vec3 c;\n  c.r = texture(uHdr, uv + cc*ca).r; c.g = texture(uHdr, uv).g; c.b = texture(uHdr, uv - cc*ca).b;\n  if (uNoPost < 0.5) c += texture(uStreak, uv).rgb * 0.9;\n  if (uNoPost < 0.5 && uBloom > 0.0) c += (texture(uB1, uv).rgb * 0.035 + bicubic(uB2, uv) * 0.035)*uBloom;\n  if (uNoPost > 1.5) c = texture(uStreak, uv).rgb * 0.55 * 20.0;\n  c *= uExp;\n  float vig = 1.0 - 0.22*dot(cc*vec2(1.0,0.8), cc*vec2(1.0,0.8))*2.2;\n  c *= vig;\n  c = aces(c);\n  float lum = dot(c, vec3(0.2126,0.7152,0.0722));\n  c = mix(vec3(lum), c, 0.90);\n  c = mix(c, c*vec3(0.96,1.0,1.05), 1.0 - smoothstep(0.0, 0.35, lum));\n  c = pow(c, vec3(1.0/2.2));\n  float g = hash(gl_FragCoord.xy + fract(uTime*7.13)*917.0) - 0.5;\n  c += g * 0.018 * (1.0 - c*0.6);\n  o = vec4(c, 1);\n}\n";
 
   // src/shaders/post/fftGlare.frag?raw
   var fftGlare_default = "uniform sampler2D uSrc; uniform int uP, uHoriz, uHalf; uniform float uSign;\nvec2 cmul(vec2 a, vec2 b){ return vec2(a.x*b.x-a.y*b.y, a.x*b.y+a.y*b.x); }\nvoid main(){\n  ivec2 id = ivec2(gl_FragCoord.xy);\n  int j = uHoriz==1 ? id.x : id.y;\n  int k = j & (uP-1);\n  int i = ((j - (j & (2*uP-1))) >> 1) + k;\n  bool y1 = (j & uP) != 0;\n  ivec2 a = uHoriz==1 ? ivec2(i, id.y) : ivec2(id.x, i);\n  ivec2 b = uHoriz==1 ? ivec2(i+uHalf, id.y) : ivec2(id.x, i+uHalf);\n  vec4 x0 = texelFetch(uSrc, a, 0), x1 = texelFetch(uSrc, b, 0);\n  float ang = uSign*3.14159265359*float(k)/float(uP);\n  vec2 w = vec2(cos(ang), sin(ang));\n  vec4 wx = vec4(cmul(w,x1.xy), cmul(w,x1.zw));\n  o = y1 ? x0-wx : x0+wx;\n}\n";
@@ -947,7 +1223,7 @@ ${excerpt}`);
   var fft_default = "uniform sampler2D uSrc; uniform int uP, uHoriz;\nvec2 cmul(vec2 a, vec2 b){ return vec2(a.x*b.x-a.y*b.y, a.x*b.y+a.y*b.x); }\nvoid main(){\n  ivec2 id = ivec2(gl_FragCoord.xy);\n  int j = uHoriz==1 ? id.x : id.y;\n  int k = j & (uP-1);\n  int i = ((j - (j & (2*uP-1))) >> 1) + k;\n  bool y1 = (j & uP) != 0;\n  ivec2 a = uHoriz==1 ? ivec2(i, id.y) : ivec2(id.x, i);\n  ivec2 b = uHoriz==1 ? ivec2(i+HALF_GRID, id.y) : ivec2(id.x, i+HALF_GRID);\n  vec4 x0 = texelFetch(uSrc, a, 0), x1 = texelFetch(uSrc, b, 0);\n  float ang = 3.14159265359*float(k)/float(uP);\n  vec2 w = vec2(cos(ang), sin(ang));\n  vec4 wx = vec4(cmul(w,x1.xy), cmul(w,x1.zw));\n  o = y1 ? x0-wx : x0+wx;\n}\n";
 
   // src/shaders/ocean/resolve.frag?raw
-  var resolve_default = "uniform sampler2D uSrc;\nvoid main(){\n  vec4 s = texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0);\n  vec2 sl = vec2(s.y, s.z);\n  o = vec4(s.x, sl, dot(sl,sl));\n}\n";
+  var resolve_default = "uniform float uHeight;\nuniform sampler2D uSrc;\nvoid main(){\n  vec4 s = texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0)*uHeight;\n  vec2 sl = vec2(s.y, s.z);\n  o = vec4(s.x, sl, dot(sl,sl));\n}\n";
 
   // src/shaders/ripples/ripple.frag?raw
   var ripple_default = "uniform sampler2D uSrc; uniform vec2 uShift; uniform vec4 uDrop; // xy uv, z radius(uv), w strength\nvoid main(){\n  vec2 px = 1.0/vec2(textureSize(uSrc,0));\n  vec2 uv = vUv + uShift;\n  vec4 c = texture(uSrc, uv);\n  float avg = 0.25*(texture(uSrc, uv+vec2(px.x,0)).r + texture(uSrc, uv-vec2(px.x,0)).r + texture(uSrc, uv+vec2(0,px.y)).r + texture(uSrc, uv-vec2(0,px.y)).r);\n  float v = c.g + (avg - c.r)*0.9;\n  v *= 0.9955;\n  float h = c.r + v;\n  h *= 0.9985;\n  if (uDrop.w != 0.0){ float d = length((vUv - uDrop.xy)); float r = uDrop.z; if (d < r){ float f = 0.5+0.5*cos(3.14159*d/r); h -= uDrop.w*f; } }\n  // fade out near borders so the local field blends into open water\n  vec2 e = min(vUv, 1.0-vUv); float edge = smoothstep(0.0, 0.06, min(e.x,e.y));\n  h *= mix(0.9, 1.0, edge); v *= mix(0.9, 1.0, edge);\n  if (uv.x<0.||uv.y<0.||uv.x>1.||uv.y>1.) { h=0.; v=0.; }\n  o = vec4(h, v, 0, 1);\n}\n";
@@ -1094,7 +1370,7 @@ const int HALF_GRID = GRID_SIZE / 2;
     const { gl, FFT_FMT, bindT, target } = device;
     const { tex, rt, prog, dispose } = resourceScope(device);
     try {
-      let runFFT2 = function(t2) {
+      let runFFT2 = function(t2, height = 1) {
         gl.disable(gl.BLEND);
         target(fftA);
         gl.useProgram(pSpec.p);
@@ -1119,6 +1395,7 @@ const int HALF_GRID = GRID_SIZE / 2;
         gl.useProgram(pResolve.p);
         bindT(0, src.t);
         gl.uniform1i(pResolve.u.uSrc, 0);
+        gl.uniform1f(pResolve.u.uHeight, height);
         fullscreen();
         gl.bindTexture(gl.TEXTURE_2D, surfRT.t);
         gl.generateMipmap(gl.TEXTURE_2D);
@@ -1659,7 +1936,7 @@ const int HALF_GRID = GRID_SIZE / 2;
         buffers = next;
         tick = 0;
         return next.hdrRT;
-      }, post2 = function(t, exposure, caustics, every) {
+      }, post2 = function(t, exposure, caustics, every, bloomStrength = 1) {
         if (!buffers) throw Error("Resize postprocessing before rendering");
         const { hdrRT, qA, qB, b1, b2, b2t, streakRT, renderGlare } = buffers;
         gl.disable(gl.BLEND);
@@ -1667,7 +1944,7 @@ const int HALF_GRID = GRID_SIZE / 2;
           device.profiler?.pass("Glare");
           renderGlare();
         }
-        if (bloom) {
+        if (bloom && bloomStrength > 0) {
           device.profiler?.pass("Bloom");
           gl.useProgram(pBright.p);
           bindT(0, hdrRT.t);
@@ -1724,6 +2001,7 @@ const int HALF_GRID = GRID_SIZE / 2;
         gl.uniform1i(pFinal.u.uB1, 2);
         gl.uniform1i(pFinal.u.uB2, 3);
         gl.uniform1f(pFinal.u.uExp, exposure);
+        gl.uniform1f(pFinal.u.uBloom, bloomStrength);
         gl.uniform1f(
           pFinal.u.uNoPost,
           view === "nopost" ? 1 : view === "glare" ? 2 : 0
@@ -1747,39 +2025,141 @@ const int HALF_GRID = GRID_SIZE / 2;
   }
 
   // src/ui/scenePanel.ts
-  function bindPanel(signal, hideHint) {
+  var fields = [
+    "density",
+    "elevation",
+    "azimuth",
+    "exposure",
+    "tint",
+    "waves",
+    "speed",
+    "strength",
+    "caustic",
+    "bloom"
+  ];
+  var presets2 = {
+    lagoon: {
+      density: 72,
+      tint: 75,
+      waves: 45,
+      speed: 65,
+      elevation: 62,
+      exposure: 108,
+      caustic: 115
+    },
+    dawn: {
+      density: 125,
+      tint: 8,
+      waves: 62,
+      speed: 70,
+      elevation: 10,
+      azimuth: 16,
+      exposure: 86,
+      bloom: 155
+    },
+    swell: {
+      density: 158,
+      tint: 36,
+      waves: 145,
+      speed: 140,
+      strength: 145,
+      azimuth: -36,
+      elevation: 25,
+      exposure: 91,
+      caustic: 80
+    }
+  };
+  var storageKey = "clearwater.scene.v1";
+  function paint(input, unit = "%") {
+    const text = input.value + unit;
+    input.setAttribute("aria-valuetext", text);
+    input.style.setProperty(
+      "--position",
+      `${100 * (input.valueAsNumber - Number(input.min)) / (Number(input.max) - Number(input.min))}%`
+    );
+    input.previousElementSibling.value = text;
+  }
+  function bindPanel(signal, hideHint, fixed) {
     const panel = document.querySelector("#scene");
     const form = panel.querySelector("form");
-    const fields = ["density", "elevation", "azimuth", "exposure"];
-    const settings = { density: 0, elevation: 0, azimuth: 0, exposure: 0 };
-    function read(reset = false) {
+    const settings = {};
+    const input = (key) => form.elements.namedItem(key);
+    function read() {
       for (const key of fields) {
-        const slider = form.elements.namedItem(key);
-        if (reset) slider.value = slider.defaultValue;
+        const slider = input(key);
         settings[key] = slider.valueAsNumber;
-        const unit = key === "azimuth" || key === "elevation" ? "\xB0" : "%";
-        const text = slider.value + unit;
-        slider.setAttribute("aria-valuetext", text);
-        slider.previousElementSibling.value = text;
+        paint(slider, key === "azimuth" || key === "elevation" ? "\xB0" : "%");
       }
-      return sceneState(settings);
+      return {
+        ...sceneState(settings),
+        tint: settings.tint / 100,
+        waves: settings.waves / 100,
+        speed: settings.speed / 100,
+        strength: settings.strength / 100,
+        caustic: settings.caustic / 100,
+        bloom: settings.bloom / 100
+      };
     }
     let state = read();
-    form.addEventListener(
-      "input",
-      () => {
-        state = read();
-      },
-      { signal }
-    );
+    function update() {
+      state = read();
+      if (!fixed) {
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(settings));
+        } catch {
+        }
+      }
+    }
+    function apply(values) {
+      for (const key of fields)
+        input(key).value = String(values[key] ?? input(key).defaultValue);
+      update();
+    }
+    function restore(text) {
+      const data = JSON.parse(text);
+      for (const key of fields) {
+        const value = data[key], slider = input(key);
+        if (!Number.isInteger(value) || value < Number(slider.min) || value > Number(slider.max))
+          throw Error("Invalid scene");
+      }
+      apply(data);
+    }
+    if (!fixed) {
+      try {
+        const saved = localStorage.getItem(storageKey);
+        if (saved) restore(saved);
+      } catch {
+      }
+    }
+    form.addEventListener("input", update, { signal });
     form.addEventListener(
       "reset",
       (e) => {
         e.preventDefault();
-        state = read(true);
+        apply({});
       },
       { signal }
     );
+    for (const button of form.querySelectorAll(
+      "[data-preset]"
+    ))
+      button.addEventListener(
+        "click",
+        () => apply(presets2[button.dataset.preset]),
+        { signal }
+      );
+    const tabs = form.querySelectorAll("[aria-controls]");
+    for (const button of tabs)
+      button.addEventListener(
+        "click",
+        () => {
+          for (const tab of tabs) {
+            tab.setAttribute("aria-pressed", String(tab === button));
+            document.getElementById(tab.getAttribute("aria-controls")).hidden = tab !== button;
+          }
+        },
+        { signal }
+      );
     panel.addEventListener(
       "toggle",
       () => {
@@ -1794,19 +2174,120 @@ const int HALF_GRID = GRID_SIZE / 2;
           panel.open = false;
           panel.querySelector("summary").focus();
         }
+        if (e.key === "h" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat)
+          document.body.classList.toggle("clean");
       },
       { signal }
     );
     return {
       panel,
+      restore,
+      serialize: () => JSON.stringify(settings, null, 2),
       get state() {
         return state;
       }
     };
   }
 
+  // src/ui/actions.ts
+  function bindActions(controls, signal, query) {
+    const get = (id) => document.getElementById(id);
+    const quality = get("quality"), scale = get("scale"), glare = get("glare"), monitor = get("monitor");
+    const notice = get("notice");
+    quality.value = query.get("quality") ?? "auto";
+    if (!quality.value) quality.value = "auto";
+    scale.value = String(Math.round(Number(query.get("scale") ?? 0.85) * 100));
+    monitor.checked = query.has("debug");
+    glare.checked = !query.has("noglare");
+    function display() {
+      get("scaleRow").hidden = quality.value !== "custom";
+      paint(scale);
+      glare.disabled = quality.value === "low";
+      if (glare.disabled) glare.checked = false;
+    }
+    display();
+    quality.addEventListener("input", display, { signal });
+    scale.addEventListener("input", display, { signal });
+    get("apply").addEventListener(
+      "click",
+      () => {
+        query.set("quality", quality.value);
+        query.set("scale", String(scale.valueAsNumber / 100));
+        if (glare.checked) query.delete("noglare");
+        else query.set("noglare", "");
+        if (monitor.checked) query.set("debug", "");
+        else query.delete("debug");
+        notice.textContent = controls.panel.dispatchEvent(
+          new Event("displaychange", { cancelable: true })
+        ) ? "Display settings applied" : "Could not apply display settings";
+      },
+      { signal }
+    );
+    function download(href, name) {
+      const link = document.createElement("a");
+      link.href = href;
+      link.download = name;
+      link.click();
+    }
+    get("save").addEventListener(
+      "click",
+      () => download(
+        "data:application/json;charset=utf-8," + encodeURIComponent(controls.serialize()),
+        "clearwater.json"
+      ),
+      { signal }
+    );
+    const file = get("file");
+    get("load").addEventListener("click", () => file.click(), { signal });
+    file.addEventListener(
+      "change",
+      async () => {
+        const entry = file.files?.[0];
+        if (!entry) return;
+        try {
+          if (entry.size > 8192) throw Error();
+          const text = await entry.text();
+          if (signal.aborted) return;
+          controls.restore(text);
+          notice.textContent = "Scene imported";
+        } catch {
+          notice.textContent = "Invalid scene file";
+        } finally {
+          file.value = "";
+        }
+      },
+      { signal }
+    );
+    get("expand").addEventListener(
+      "click",
+      async () => {
+        try {
+          if (document.fullscreenElement) await document.exitFullscreen();
+          else await document.documentElement.requestFullscreen();
+        } catch {
+          notice.textContent = "Fullscreen is unavailable here";
+        }
+      },
+      { signal }
+    );
+    let capture = false;
+    get("capture").addEventListener(
+      "click",
+      () => {
+        capture = true;
+      },
+      { signal }
+    );
+    return (canvas) => {
+      if (capture) {
+        capture = false;
+        download(canvas.toDataURL("image/png"), "clearwater.png");
+      }
+    };
+  }
+
   // src/ui/index.ts
-  function mountUI(fixed, debug) {
+  function mountUI(fixed, debug, query = new URLSearchParams(location.search)) {
     const controller = new AbortController();
     const hint = document.getElementById("hint");
     const error = document.getElementById("err");
@@ -1830,8 +2311,15 @@ const int HALF_GRID = GRID_SIZE / 2;
       ),
       { signal: controller.signal }
     );
-    const controls = bindPanel(controller.signal, hideHint);
+    const controls = bindPanel(controller.signal, hideHint, fixed);
     return {
+      capture: bindActions(controls, controller.signal, query),
+      panel: controls.panel,
+      setDebug(enabled) {
+        debug = enabled;
+        statsBox.hidden = !debug;
+        statsBox.textContent = "";
+      },
       fail,
       clearError() {
         error.textContent = "";
@@ -1939,7 +2427,7 @@ ${details}` : "");
     const { gl, bindT, target } = device;
     const { surfRT, L: L2 } = ocean;
     const pMain = scope.prog(...shaders.water);
-    return function render(hdrRT, B, t, { SUNV, density }) {
+    return function render(hdrRT, B, t, { SUNV, density, tint, caustic }) {
       const { w: W, h: H } = hdrRT;
       device.profiler?.pass("Caustics");
       const causShift = caustics.render(SUNV, surfRT.t);
@@ -1953,6 +2441,8 @@ ${details}` : "");
       bindT(3, ripples.texture);
       const u = pMain.u;
       gl.uniform1f(u.uDensity, density);
+      gl.uniform1f(u.uTint, tint);
+      gl.uniform1f(u.uCaustic, caustic);
       gl.uniform1i(u.uSurf, 0);
       gl.uniform1i(u.uCaus, 1);
       gl.uniform1i(u.uPeb, 2);
@@ -1979,7 +2469,7 @@ ${details}` : "");
     const options = readOptions(query), fixed = options.time !== null;
     const app2 = lifecycle();
     const { signal } = app2;
-    const ui = app2.own(mountUI(fixed, query.has("debug")));
+    const ui = app2.own(mountUI(fixed, query.has("debug"), query));
     const cam = { yaw: options.yaw, pitch: options.pitch, vy: 0, vp: 0, h: 1.55 };
     let session;
     function stop() {
@@ -2006,15 +2496,26 @@ ${details}` : "");
       },
       { signal }
     );
-    canvas.addEventListener(
-      "webglcontextrestored",
-      () => {
-        ui.clearError();
+    function restart() {
+      stop();
+      ui.clearError();
+      try {
+        session = initialize();
+      } catch (error) {
+        ui.fail(`Graphics recovery failed: ${error}`);
+      }
+    }
+    canvas.addEventListener("webglcontextrestored", restart, { signal });
+    ui.panel.addEventListener(
+      "displaychange",
+      (event) => {
+        ui.setDebug(query.has("debug"));
         try {
-          session = initialize();
-        } catch (error) {
-          ui.fail(`Graphics recovery failed: ${error}`);
+          history.replaceState(null, "", `?${query}${location.hash}`);
+        } catch {
         }
+        restart();
+        if (!session) event.preventDefault();
       },
       { signal }
     );
@@ -2057,7 +2558,8 @@ ${details}` : "");
           profiler?.begin();
           profiler?.pass("Ocean FFT");
           try {
-            ocean.runFFT(t * 0.9);
+            waveTime += dt * ui.state.speed;
+            ocean.runFFT((options.time ?? waveTime) * 0.9, ui.state.waves);
             const drop = tap ? projectDrop(
               tap[0] / innerWidth * 2 - 1,
               1 - tap[1] / innerHeight * 2,
@@ -2067,6 +2569,7 @@ ${details}` : "");
               ripples.center,
               ripples.size
             ) : null;
+            if (drop) drop[3] *= ui.state.strength;
             ripples.step(basis, drop);
             tap = void 0;
             water(hdr, basis, t, ui.state);
@@ -2074,11 +2577,13 @@ ${details}` : "");
               t,
               ui.state.exposure,
               caustics.texture,
-              glareInterval(fixed, quality, dpr)
+              glareInterval(fixed, quality, dpr),
+              ui.state.bloom
             );
           } finally {
             profiler?.finish();
           }
+          ui.capture(canvas);
           if (profiler) {
             const now = performance.now();
             if (!intervals) sampleStart = now;
@@ -2158,6 +2663,7 @@ ${details}` : "");
         );
         const adaptive = new AdaptiveQuality();
         let ready = false;
+        let waveTime = 0;
         let rendered = 0;
         if (fixed) window.__frames = 0;
         const loop = new RenderLoop(

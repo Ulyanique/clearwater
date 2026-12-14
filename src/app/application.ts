@@ -35,7 +35,7 @@ export function start(
     fixed = options.time !== null;
   const app = lifecycle();
   const { signal } = app;
-  const ui = app.own(mountUI(fixed, query.has("debug")));
+  const ui = app.own(mountUI(fixed, query.has("debug"), query));
   const cam = { yaw: options.yaw, pitch: options.pitch, vy: 0, vp: 0, h: 1.55 };
   let session: ReturnType<typeof initialize> | undefined;
   function stop() {
@@ -62,15 +62,27 @@ export function start(
     },
     { signal },
   );
-  canvas.addEventListener(
-    "webglcontextrestored",
-    () => {
-      ui.clearError();
+  function restart() {
+    stop();
+    ui.clearError();
+    try {
+      session = initialize();
+    } catch (error) {
+      ui.fail(`Graphics recovery failed: ${error}`);
+    }
+  }
+  canvas.addEventListener("webglcontextrestored", restart, { signal });
+  ui.panel.addEventListener(
+    "displaychange",
+    (event) => {
+      ui.setDebug(query.has("debug"));
       try {
-        session = initialize();
-      } catch (error) {
-        ui.fail(`Graphics recovery failed: ${error}`);
+        history.replaceState(null, "", `?${query}${location.hash}`);
+      } catch {
+        /* sandboxed file */
       }
+      restart();
+      if (!session) event.preventDefault();
     },
     { signal },
   );
@@ -157,6 +169,7 @@ export function start(
       );
       const adaptive = new AdaptiveQuality();
       let ready = false;
+      let waveTime = 0;
       let rendered = 0;
       if (fixed) window.__frames = 0;
       const loop = new RenderLoop(
@@ -192,7 +205,8 @@ export function start(
         profiler?.begin();
         profiler?.pass("Ocean FFT");
         try {
-          ocean.runFFT(t * 0.9);
+          waveTime += dt * ui.state.speed;
+          ocean.runFFT((options.time ?? waveTime) * 0.9, ui.state.waves);
           const drop = tap
             ? projectDrop(
                 (tap[0] / innerWidth) * 2 - 1,
@@ -204,6 +218,7 @@ export function start(
                 ripples.size,
               )
             : null;
+          if (drop) drop[3] *= ui.state.strength;
           ripples.step(basis, drop);
           tap = undefined;
           water(hdr, basis, t, ui.state);
@@ -212,10 +227,12 @@ export function start(
             ui.state.exposure,
             caustics.texture,
             glareInterval(fixed, quality, dpr),
+            ui.state.bloom,
           );
         } finally {
           profiler?.finish();
         }
+        ui.capture(canvas);
         if (profiler) {
           const now = performance.now();
           if (!intervals) sampleStart = now;

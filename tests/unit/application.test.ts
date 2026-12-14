@@ -160,3 +160,23 @@ it("locks low resolution and skips diffraction kernels even with float support",
   expect(gl.texSubImage2D).toHaveBeenCalledTimes(2);
   app.dispose();
 });
+it("rebuilds display resources on demand and reports allocation failure", () => {
+  const { context } = mock();
+  canvas.getContext = context;
+  const app = start(canvas, "bed", new URLSearchParams("noglare"));
+  const quality = document.querySelector<HTMLSelectElement>("#quality")!;
+  quality.value = "low";
+  quality.dispatchEvent(new Event("input"));
+  document.getElementById("monitor")!.click();
+  document.getElementById("apply")!.click();
+  expect(canvas.width).toBe(innerWidth / 2);
+  expect(document.getElementById("dbg")?.hidden).toBe(false);
+  context.mockReturnValueOnce(null);
+  const blocked = vi.spyOn(history, "replaceState").mockImplementation(() => {
+    throw Error();
+  });
+  document.getElementById("apply")!.click();
+  expect(document.getElementById("notice")?.textContent).toContain("Could not");
+  blocked.mockRestore();
+  app.dispose();
+});

@@ -1,3 +1,4 @@
+uniform float uBloom;
 uniform sampler2D uHdr, uStreak, uB1, uB2; uniform float uExp, uTime, uNoPost; uniform vec2 uRes;
 vec3 bicubic(sampler2D t, vec2 uv){
   vec2 ts = vec2(textureSize(t,0)); vec2 p = uv*ts - 0.5; vec2 f = fract(p); p = floor(p);
@@ -14,7 +15,7 @@ void main(){
   vec3 c;
   c.r = texture(uHdr, uv + cc*ca).r; c.g = texture(uHdr, uv).g; c.b = texture(uHdr, uv - cc*ca).b;
   if (uNoPost < 0.5) c += texture(uStreak, uv).rgb * 0.9;
-  if (uNoPost < 0.5) c += texture(uB1, uv).rgb * 0.035 + bicubic(uB2, uv) * 0.035;
+  if (uNoPost < 0.5 && uBloom > 0.0) c += (texture(uB1, uv).rgb * 0.035 + bicubic(uB2, uv) * 0.035)*uBloom;
   if (uNoPost > 1.5) c = texture(uStreak, uv).rgb * 0.55 * 20.0;
   c *= uExp;
   float vig = 1.0 - 0.22*dot(cc*vec2(1.0,0.8), cc*vec2(1.0,0.8))*2.2;

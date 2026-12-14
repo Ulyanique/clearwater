@@ -1,5 +1,10 @@
+import { bindActions } from "./actions";
 import { bindPanel } from "./scenePanel";
-export function mountUI(fixed: boolean, debug: boolean) {
+export function mountUI(
+  fixed: boolean,
+  debug: boolean,
+  query = new URLSearchParams(location.search),
+) {
   const controller = new AbortController();
   const hint = document.getElementById("hint")!;
   const error = document.getElementById("err")!;
@@ -26,8 +31,15 @@ export function mountUI(fixed: boolean, debug: boolean) {
       ),
     { signal: controller.signal },
   );
-  const controls = bindPanel(controller.signal, hideHint);
+  const controls = bindPanel(controller.signal, hideHint, fixed);
   return {
+    capture: bindActions(controls, controller.signal, query),
+    panel: controls.panel,
+    setDebug(enabled: boolean) {
+      debug = enabled;
+      statsBox.hidden = !debug;
+      statsBox.textContent = "";
+    },
     fail,
     clearError() {
       error.textContent = "";
