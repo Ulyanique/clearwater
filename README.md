@@ -10,7 +10,7 @@ Real-time, photoreal shallow water in a single HTML file. WebGL2, no libraries, 
 
 Open `index.html` in a browser, from disk or any static host. Nothing to install.
 
-Open **Scene** to adjust water density, sun elevation, direction and exposure. Escape closes the panel. Rendering pauses in hidden tabs. After WebGL context restoration the page reloads, resetting interactive changes.
+Open **Scene** to adjust water density, sun elevation, direction and exposure. Escape closes the panel. Rendering pauses in hidden tabs. After WebGL context restoration the renderer rebuilds GPU resources without navigating. Camera angles and scene controls persist; simulation time and ripples restart.
 
 Needs WebGL2 with float render targets (`EXT_color_buffer_float`). Resolution adapts to keep the frame rate up.
 
@@ -57,14 +57,15 @@ MIT License, see [LICENSE](LICENSE).
 
 ## Development checks
 
-Opening `index.html` still needs no build. For development use Node 22 and `npm ci`.
+Opening `index.html` still needs no build. For development use Node 22.12+ (22.x), 24.x or 26+ and `npm ci`.
 Run `npm run dev` to serve the standalone page on port 8000 (override with `PORT`). Changes under `src/` rebuild automatically; refresh the browser to see them.
 
 `npm run build` generates `index.html` from `src/template.html`, the UI, the bed texture and the `src/main.ts` bundle. No previous output is needed.
 Edit panel markup, styles and event handlers in `src/ui/`. The build embeds `controls.html` and `styles.css` in the standalone file. UI tests use jsdom; Playwright checks panel layout at 320×480 and 1280×800 with the canvas hidden.
 GLSL sources live under `src/shaders/`. Register program pairs in `src/shaders/index.ts`; the build embeds them as text without runtime fetches. Commit changed sources and the regenerated HTML together. `npm test` checks synchronization before running Vitest.
 
-- `npm run coverage` measures TypeScript in `src/`, not GLSL execution.
+- `npm run coverage` enforces 99% minimum lines, statements, functions and branches across `src/` TypeScript, not GLSL execution.
+- `npm run test:build` checks reproducibility, template validation and recovery after a broken edit. `npm run dev` keeps serving the last good page on rebuild errors.
 - `npm run typecheck` and `npm run lint` check extracted code and tests.
 - `npm run test:e2e` runs keyboard/reset and fixed-frame checks against the standalone file.
 - `npm run test:visual` compares the canvas at 360×540, `?t=5&frames=1&noglare` and `?t=5&frames=3&noglare&tap=180,300`, plus raw caustics (`&view=caus` on the first frame).

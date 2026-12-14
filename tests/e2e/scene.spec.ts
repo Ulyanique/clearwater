@@ -129,3 +129,36 @@ for (const [name, width, height] of [
     });
   });
 }
+test("WebGL restoration retains the scene without navigating", async ({
+  page,
+}) => {
+  await page.goto(url + "?t=5&frames=1&noglare");
+  await page.waitForFunction("window.__frames===1");
+  await page.evaluate(async () => {
+    const canvas = document.querySelector("canvas")!;
+    const slider = document.querySelector<HTMLInputElement>("#density")!;
+    slider.value = "123";
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+    const ext = canvas
+      .getContext("webgl2")!
+      .getExtension("WEBGL_lose_context")!;
+    const lost = new Promise((resolve) =>
+      canvas.addEventListener("webglcontextlost", resolve, { once: true }),
+    );
+    ext.loseContext();
+    await lost;
+    const restored = new Promise((resolve) =>
+      canvas.addEventListener("webglcontextrestored", resolve, { once: true }),
+    );
+    setTimeout(() => ext.restoreContext(), 50);
+    await restored;
+  });
+  await page.waitForFunction("window.__frames===1");
+  expect(await page.evaluate("Clearwater.app.state.density")).toBe(1.23);
+  await expect(page.locator("#err")).toBeHidden();
+  expect(
+    await page.evaluate(
+      "document.querySelector('canvas').getContext('webgl2').getError()",
+    ),
+  ).toBe(0);
+});

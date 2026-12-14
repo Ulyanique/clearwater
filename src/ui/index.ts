@@ -29,6 +29,10 @@ export function mountUI(fixed: boolean, debug: boolean) {
   const controls = bindPanel(controller.signal, hideHint);
   return {
     fail,
+    clearError() {
+      error.textContent = "";
+      error.hidden = true;
+    },
     hideHint,
     get state() {
       return controls.state;

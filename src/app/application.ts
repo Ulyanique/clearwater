@@ -29,186 +29,216 @@ export function start(
   canvas: HTMLCanvasElement,
   bed: string,
   query: URLSearchParams,
-  reload: () => void = () => location.reload(),
 ) {
   const options = readOptions(query),
     fixed = options.time !== null;
-  const { signal, own, dispose } = lifecycle();
-  const ui = own(mountUI(fixed, query.has("debug")));
+  const app = lifecycle();
+  const { signal } = app;
+  const ui = app.own(mountUI(fixed, query.has("debug")));
+  const cam = { yaw: options.yaw, pitch: options.pitch, vy: 0, vp: 0, h: 1.55 };
+  let session: ReturnType<typeof initialize> | undefined;
+  function stop() {
+    session?.dispose();
+    session = undefined;
+  }
+  app.own({ dispose: stop });
+  window.addEventListener(
+    "pagehide",
+    (e) => {
+      if (!e.persisted) app.dispose();
+    },
+    { signal },
+  );
+  canvas.addEventListener(
+    "webglcontextlost",
+    (e) => {
+      e.preventDefault();
+      stop();
+      ui.hidePanel();
+      ui.fail(
+        "Graphics context lost. Waiting for recovery… Reload if this persists.",
+      );
+    },
+    { signal },
+  );
+  canvas.addEventListener(
+    "webglcontextrestored",
+    () => {
+      ui.clearError();
+      try {
+        session = initialize();
+      } catch (error) {
+        ui.fail(`Graphics recovery failed: ${error}`);
+      }
+    },
+    { signal },
+  );
   try {
-    const device = createDevice(canvas, fixed),
-      { gl } = device;
-    const scope = own(resourceScope(device));
-    const fullscreen = fullscreenTriangle(gl, scope);
-    const ocean = own(createOcean(device, fullscreen));
-    const ripples = own(createRipples(device, fullscreen));
-    const caustics = own(createCaustics(device, ocean.L, DEPTH));
-    const texture = scope.tex(1024, 1024, gl.SRGB8_ALPHA8, {
-      wrap: gl.REPEAT,
-      mip: true,
-      aniso: 16,
-    });
-    const water = createWaterPass(
-      device,
-      scope,
-      fullscreen,
-      ocean,
-      ripples,
-      caustics,
-      texture,
-    );
-    const pipeline = own(
-      createPost(device, fullscreen, !query.has("noglare"), query.get("view")),
-    );
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    let quality = fixed ? 1 : dpr > 1.5 ? 0.72 : 0.95;
-    let hdr = resizeTarget(
-      canvas,
-      undefined,
-      innerWidth,
-      innerHeight,
-      dpr * quality,
-      pipeline.resize,
-    );
-    function resize() {
-      hdr = resizeTarget(
+    session = initialize();
+  } catch (error) {
+    ui.fail(String(error));
+    app.dispose();
+    throw error;
+  }
+  return {
+    dispose: app.dispose,
+    get state() {
+      return ui.state;
+    },
+    get pending() {
+      return session?.pending ?? null;
+    },
+  };
+  // Each context generation owns its own listeners, texture upload and frame loop.
+  function initialize() {
+    const { signal, own, dispose } = lifecycle();
+    try {
+      const device = createDevice(canvas, fixed),
+        { gl } = device;
+      const scope = own(resourceScope(device));
+      const fullscreen = fullscreenTriangle(gl, scope);
+      const ocean = own(createOcean(device, fullscreen));
+      const ripples = own(createRipples(device, fullscreen));
+      const caustics = own(createCaustics(device, ocean.L, DEPTH));
+      const texture = scope.tex(1024, 1024, gl.SRGB8_ALPHA8, {
+        wrap: gl.REPEAT,
+        mip: true,
+        aniso: 16,
+      });
+      const water = createWaterPass(
+        device,
+        scope,
+        fullscreen,
+        ocean,
+        ripples,
+        caustics,
+        texture,
+      );
+      const pipeline = own(
+        createPost(
+          device,
+          fullscreen,
+          !query.has("noglare"),
+          query.get("view"),
+        ),
+      );
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      let quality = fixed ? 1 : dpr > 1.5 ? 0.72 : 0.95;
+      let hdr = resizeTarget(
         canvas,
-        hdr,
+        undefined,
         innerWidth,
         innerHeight,
         dpr * quality,
         pipeline.resize,
       );
-    }
-    window.addEventListener("resize", resize, { signal });
-    const cam = {
-      yaw: options.yaw,
-      pitch: options.pitch,
-      vy: 0,
-      vp: 0,
-      h: 1.55,
-    };
-    let tap = query.get("tap")?.split(",").map(Number);
-    const input = own(
-      bindInput(
-        canvas,
-        cam,
-        (x, y) => {
-          tap = [x, y];
-        },
-        ui.hideHint,
-      ),
-    );
-    const adaptive = new AdaptiveQuality();
-    let ready = false;
-    let rendered = 0;
-    if (fixed) window.__frames = 0;
-    const loop = new RenderLoop(
-      window,
-      () =>
-        ready &&
-        !signal.aborted &&
-        !document.hidden &&
-        !gl.isContextLost() &&
-        (!fixed || rendered < options.frames),
-      frame,
-    );
-    own({ dispose: () => loop.pause() });
-    function pause() {
-      loop.pause();
-      input.cancel();
-    }
-    document.addEventListener(
-      "visibilitychange",
-      () => {
-        if (document.hidden) pause();
-        else loop.schedule();
-      },
-      { signal },
-    );
-    window.addEventListener(
-      "pagehide",
-      (e) => {
-        if (!e.persisted) dispose();
-      },
-      { signal },
-    );
-    canvas.addEventListener(
-      "webglcontextlost",
-      (e) => {
-        e.preventDefault();
-        pause();
-        ui.hidePanel();
-        ui.fail(
-          "Graphics context lost. Waiting for recovery… Reload if this persists.",
+      function resize() {
+        hdr = resizeTarget(
+          canvas,
+          hdr,
+          innerWidth,
+          innerHeight,
+          dpr * quality,
+          pipeline.resize,
         );
-      },
-      { signal },
-    );
-    canvas.addEventListener("webglcontextrestored", reload, {
-      signal,
-    });
-    function frame(elapsed: number, dt: number) {
-      const t = options.time ?? elapsed;
-      if (!input.dragging) advanceCamera(cam);
-      const basis = cameraBasis(cam, t, fixed);
-      ocean.runFFT(t * 0.9);
-      const drop = tap
-        ? projectDrop(
-            (tap[0] / innerWidth) * 2 - 1,
-            1 - (tap[1] / innerHeight) * 2,
-            basis,
-            VFOV,
-            hdr.w / hdr.h,
-            ripples.center,
-            ripples.size,
-          )
-        : null;
-      ripples.step(basis, drop);
-      tap = undefined;
-      water(hdr, basis, t, ui.state);
-      pipeline.post(
-        t,
-        ui.state.exposure,
-        caustics.texture,
-        glareInterval(fixed, quality, dpr),
+      }
+      window.addEventListener("resize", resize, { signal });
+      let tap = query.get("tap")?.split(",").map(Number);
+      const input = own(
+        bindInput(
+          canvas,
+          cam,
+          (x, y) => {
+            tap = [x, y];
+          },
+          ui.hideHint,
+        ),
       );
-      if (fixed) {
-        window.__frames = ++rendered;
-        return;
+      const adaptive = new AdaptiveQuality();
+      let ready = false;
+      let rendered = 0;
+      if (fixed) window.__frames = 0;
+      const loop = new RenderLoop(
+        window,
+        () =>
+          ready &&
+          !signal.aborted &&
+          !document.hidden &&
+          !gl.isContextLost() &&
+          (!fixed || rendered < options.frames),
+        frame,
+      );
+      own({ dispose: () => loop.pause() });
+      function pause() {
+        loop.pause();
+        input.cancel();
       }
-      const next = adaptive.sample(dt, quality);
-      if (next !== quality) {
-        quality = next;
-        resize();
+      document.addEventListener(
+        "visibilitychange",
+        () => {
+          if (document.hidden) pause();
+          else loop.schedule();
+        },
+        { signal },
+      );
+      function frame(elapsed: number, dt: number) {
+        const t = options.time ?? elapsed;
+        if (!input.dragging) advanceCamera(cam);
+        const basis = cameraBasis(cam, t, fixed);
+        ocean.runFFT(t * 0.9);
+        const drop = tap
+          ? projectDrop(
+              (tap[0] / innerWidth) * 2 - 1,
+              1 - (tap[1] / innerHeight) * 2,
+              basis,
+              VFOV,
+              hdr.w / hdr.h,
+              ripples.center,
+              ripples.size,
+            )
+          : null;
+        ripples.step(basis, drop);
+        tap = undefined;
+        water(hdr, basis, t, ui.state);
+        pipeline.post(
+          t,
+          ui.state.exposure,
+          caustics.texture,
+          glareInterval(fixed, quality, dpr),
+        );
+        if (fixed) {
+          window.__frames = ++rendered;
+          return;
+        }
+        const next = adaptive.sample(dt, quality);
+        if (next !== quality) {
+          quality = next;
+          resize();
+        }
+        if (adaptive.frames % 15 === 0)
+          ui.stats(adaptive.averageMs, hdr.w, hdr.h, quality);
       }
-      if (adaptive.frames % 15 === 0)
-        ui.stats(adaptive.averageMs, hdr.w, hdr.h, quality);
+      loadBed(
+        gl,
+        texture,
+        bed,
+        signal,
+        () => {
+          ready = true;
+          loop.schedule();
+        },
+        ui.fail,
+      );
+      ui.showPanel();
+      return {
+        dispose,
+        get pending() {
+          return loop.pending;
+        },
+      };
+    } catch (error) {
+      dispose();
+      throw error;
     }
-    loadBed(
-      gl,
-      texture,
-      bed,
-      signal,
-      () => {
-        ready = true;
-        loop.schedule();
-      },
-      ui.fail,
-    );
-    ui.showPanel();
-    return {
-      dispose,
-      get state() {
-        return ui.state;
-      },
-      get pending() {
-        return loop.pending;
-      },
-    };
-  } catch (error) {
-    ui.fail(String(error));
-    dispose();
-    throw error;
   }
 }

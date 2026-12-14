@@ -78,8 +78,8 @@ it("pauses across visibility changes and waits for context restoration", () => {
   const { context } = mock();
   canvas.getContext = context;
   vi.stubGlobal("devicePixelRatio", 2);
-  const reload = vi.fn();
-  const app = start(canvas, "bed", new URLSearchParams("noglare"), reload);
+
+  const app = start(canvas, "bed", new URLSearchParams("noglare"));
   image.dispatchEvent(new Event("load"));
   const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
   document.dispatchEvent(new Event("visibilitychange"));
@@ -95,7 +95,16 @@ it("pauses across visibility changes and waits for context restoration", () => {
   expect(app.pending).toBeNull();
   expect(document.querySelector("details")?.hidden).toBe(true);
   canvas.dispatchEvent(new Event("webglcontextrestored"));
-  expect(reload).toHaveBeenCalledOnce();
+  expect(document.querySelector("details")?.hidden).toBe(false);
+  expect(app.pending).toBeNull();
+  image.dispatchEvent(new Event("load"));
+  expect(app.pending).toBe(10);
+  context.mockReturnValueOnce(null);
+  canvas.dispatchEvent(new Event("webglcontextlost"));
+  canvas.dispatchEvent(new Event("webglcontextrestored"));
+  expect(document.querySelector("#err")?.textContent).toContain(
+    "recovery failed",
+  );
   app.dispose();
 });
 it("reports decode failure without starting the loop", () => {
@@ -113,4 +122,27 @@ it("rolls back partially initialized resources", () => {
   expect(() => start(canvas, "", new URLSearchParams())).toThrow(/texture/);
   expect(gl.deleteBuffer).toHaveBeenCalledOnce();
   expect(gl.deleteVertexArray).toHaveBeenCalledOnce();
+});
+it("releases every context generation and ignores stale image events", () => {
+  const { gl, context } = mock();
+  canvas.getContext = context;
+  vi.stubGlobal("devicePixelRatio", 0);
+  const app = start(canvas, "bed", new URLSearchParams("noglare"));
+  for (let i = 0; i < 3; i++) {
+    const previous = image;
+    canvas.dispatchEvent(new Event("webglcontextlost"));
+    image = document.createElement("img");
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+    previous.dispatchEvent(new Event("load"));
+    expect(app.pending).toBeNull();
+    image.dispatchEvent(new Event("load"));
+    expect(app.pending).toBe(10);
+  }
+  app.dispose();
+  expect(gl.deleteTexture.mock.calls.length).toBe(
+    gl.createTexture.mock.calls.length,
+  );
+  expect(gl.deleteProgram.mock.calls.length).toBe(
+    gl.createProgram.mock.calls.length,
+  );
 });

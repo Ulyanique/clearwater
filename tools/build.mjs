@@ -16,7 +16,12 @@ export function build(check = false) {
     write: false,
     target: "es2020",
   }).outputFiles[0].text;
-  const html = read("src/template.html")
+  const template = read("src/template.html");
+  for (const key of ["STYLES", "CONTROLS", "APPLICATION"]) {
+    if (template.split(`<!-- ${key} -->`).length !== 2)
+      throw Error(`Expected exactly one ${key} slot`);
+  }
+  const html = template
     .replace(
       "<!-- STYLES -->",
       () => `<style>\n${read("src/ui/styles.css")}</style>`,
