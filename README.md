@@ -34,7 +34,7 @@ Everything lives in `index.html`, in sections marked `/* ---- Name ---- */`:
 | Caustics | `G` ray grid, `C` caustics resolution, `IORS` per-channel refraction |
 | Main water shader | Fresnel, absorption, seabed shading (GLSL) |
 | Post / Lens diffraction glare | Bloom, glare, tone curve, grain |
-| Camera & input | `SUN_EL`, `SUN_AZ` sun position, `VFOV` |
+| Camera & input | `elevation`, `azimuth` sun position, `VFOV` |
 | Loop | Frame loop, adaptive quality |
 
 The seabed texture is base64 in `<script id="pebbles-texture">` at the end of the file. To regenerate it: `python tools/make_pebbles.py` (numpy, scipy, pillow), then paste the base64 JPEG into that block.
@@ -56,7 +56,7 @@ MIT License, see [LICENSE](LICENSE).
 ## Development checks
 
 Opening `index.html` still needs no build. For development use Node 22 and `npm ci`.
-Edit URL parsing in `src/options.js`, then run `npm run build` to refresh its inline copy.
+Edit modules in `src/` (options, vector math, scene and camera), then run `npm run build` to bundle `src/index.ts` into the standalone HTML with esbuild.
 Commit both files. `npm test` checks synchronization before running Vitest.
 
 - `npm run coverage` measures extracted modules in `src/`, not the inline renderer or shaders.

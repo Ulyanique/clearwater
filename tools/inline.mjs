@@ -1,13 +1,19 @@
+import { buildSync } from "esbuild";
 import { readFileSync, writeFileSync } from "node:fs";
 const html = readFileSync("index.html", "utf8");
-const source = readFileSync("src/options.js", "utf8")
-  .replace("export function", "function")
-  .trim();
-const block = /\/\/ BEGIN options\n[\s\S]*?\/\/ END options/;
-if (!block.test(html)) throw Error("Missing options block");
+const source = buildSync({
+  entryPoints: ["src/index.ts"],
+  bundle: true,
+  format: "iife",
+  globalName: "Clearwater",
+  write: false,
+  target: "es2020",
+}).outputFiles[0].text.trim();
+const block = /\/\/ BEGIN modules\n[\s\S]*?\/\/ END modules/;
+if (!block.test(html)) throw Error("Missing modules block");
 const updated = html.replace(
   block,
-  () => `// BEGIN options\n${source}\n// END options`,
+  () => `// BEGIN modules\n${source}\n// END modules`,
 );
 if (process.argv.includes("--check")) {
   if (html !== updated) throw Error("Run npm run build to refresh index.html");
