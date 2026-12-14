@@ -17,6 +17,7 @@ Needs WebGL2 with float render targets (`EXT_color_buffer_float`). Resolution ad
 | `?debug` | Frame rate, resolution, quality level |
 | `?noglare` | Disable lens-diffraction glare |
 | `?t=5` | Freeze time at 5 s (screenshots) |
+| `?t=5&frames=8` | Render 8 frames before stopping (positive integer, default 4) |
 | `?yaw=0.5&pitch=-0.4` | Initial camera direction, radians |
 | `?view=caus` | Show the raw caustics texture |
 

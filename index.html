@@ -56,7 +56,13 @@ function fail(msg){ $err.hidden=false; $err.textContent += (typeof msg==='string
 window.addEventListener('error', e => fail(e.message + (e.filename? `\n  @ ${e.filename.split('/').pop()}:${e.lineno}`:'')));
 
 const Q = new URLSearchParams(location.search);
-const FIXED_T = Q.has('t') ? parseFloat(Q.get('t')) : null;
+function numericOption(key, fallback){
+  const raw = Q.get(key)?.trim();
+  return raw && Number.isFinite(Number(raw)) ? Number(raw) : fallback;
+}
+const FIXED_T = numericOption('t', null);
+const requestedFrames = numericOption('frames', 4);
+const FRAME_LIMIT = Number.isSafeInteger(requestedFrames) && requestedFrames > 0 ? requestedFrames : 4;
 const DEBUG = Q.has('debug');
 
 const canvas = document.getElementById('c');
@@ -816,7 +822,7 @@ function post(t){
 /* ---------------- Camera & input ---------------- */
 const SUN_EL = 31*Math.PI/180, SUN_AZ = 6*Math.PI/180;
 const SUNV = [Math.sin(SUN_AZ)*Math.cos(SUN_EL), Math.sin(SUN_EL), -Math.cos(SUN_AZ)*Math.cos(SUN_EL)];
-const cam = { yaw: Q.has('yaw')? parseFloat(Q.get('yaw')) : 0, pitch: Q.has('pitch')? parseFloat(Q.get('pitch')) : -0.72, vy:0, vp:0, h:1.55 };
+const cam = { yaw: numericOption('yaw', 0), pitch: numericOption('pitch', -0.72), vy:0, vp:0, h:1.55 };
 let drag = null, lastTap = null;
 canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); drag = {x:e.clientX, y:e.clientY, x0:e.clientX, y0:e.clientY, t:performance.now()}; });
 canvas.addEventListener('pointermove', e => {
@@ -911,7 +917,7 @@ function frame(now){
     }
     if (DEBUG && frames%15===0) $dbg.textContent = `${(1000/ftAvg).toFixed(0)} fps · ${W}×${H} · q ${quality.toFixed(2)}`;
   }
-  if (FIXED_T!==null){ window.__frames = (window.__frames||0)+1; if (window.__frames < (Q.has('frames')? +Q.get('frames') : 4)) requestAnimationFrame(frame); return; }
+  if (FIXED_T!==null){ window.__frames = (window.__frames||0)+1; if (window.__frames < FRAME_LIMIT) requestAnimationFrame(frame); return; }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
