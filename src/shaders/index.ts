@@ -86,6 +86,7 @@ export const bareCoast = pass(
 );
 import compact from "./water/compact.frag?raw";
 export const compactWater = pass(surface + compact, "compact");
+import lagoonBed from "./water/lagoonBed.glsl?raw";
 import lagoon from "./water/lagoon.frag?raw";
 export const lagoonWater = pass(
   "#define OPEN_WATER\n" +
@@ -97,6 +98,7 @@ export const lagoonWater = pass(
     bathymetry +
     seabed +
     fresnel +
+    lagoonBed +
     lagoon,
   "lagoon",
 );

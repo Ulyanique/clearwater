@@ -32,6 +32,8 @@ export function bindActions(
     document.querySelectorAll<HTMLInputElement>("#optics input"),
   );
   for (const input of optics) {
+    const override = query.get(input.id.toLowerCase());
+    if (override && Number.isFinite(Number(override))) input.value = override;
     paint(input);
     input.addEventListener("input", () => paint(input), { signal });
   }

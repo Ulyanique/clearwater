@@ -165,3 +165,5 @@ With **Scene → Water → Shore proximity** above zero, **Coastal vegetation** 
 ### Compatibility startup
 
 Live Windows sessions now default to Lagoon (`?lagoon`), with detailed seabeds, weather, reflection and refraction but no shoreline traversal or underwater life. `?safe` starts the minimal shader. `?full` forces the complete scene and may stall some drivers. Display → Water shader → Switch shader changes the current session only. Reload restores the URL mode. Lagoon optics update live and are independent of scene JSON. `?caustics=eco` and `?caustics=rgb` override the quality profile.
+
+Lagoon → Display → **Bed relief** adjusts reconstructed floor normals; **Submerged rocks** adds four visual-only submerged stones with soft contact shading (off by default). These do not activate Full's obstacle physics. Try `?lagoon&bed=sand&pitch=-.55&reef=90&relief=110`. Other live optics can be initialized with `mirror`, `spark`, `detail`, `shelf`, `scatter`, and `grain` in percent.

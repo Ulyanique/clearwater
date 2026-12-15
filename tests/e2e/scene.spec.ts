@@ -442,3 +442,17 @@ test("reference: Lagoon sunset", async ({ page }) => {
     timeout: 30000,
   });
 });
+test("reference: Lagoon reef", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 400 });
+  await page.goto(
+    url + "?lagoon&t=5&frames=1&noglare&bed=sand&pitch=-.55&reef=90",
+  );
+  await page.waitForFunction("window.__frames===1");
+  await expect(page.locator("#activeShader")).toHaveText("Active: lagoon");
+  await expect(page.locator("#Reef")).toHaveValue("90");
+  await expect(page.locator("#boulders")).toBeDisabled();
+  await expect(page.locator("canvas")).toHaveScreenshot("lagoon-reef.png", {
+    maxDiffPixels: 50,
+    timeout: 30000,
+  });
+});

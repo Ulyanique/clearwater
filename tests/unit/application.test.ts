@@ -360,10 +360,15 @@ it("switches from safe to Lagoon, changes optics live and overrides caustics", (
   get("Mirror").dispatchEvent(new Event("input"));
   tick(2);
   expect(gl.uniform1f).toHaveBeenCalledWith(42, 1.8);
+  get("Reef").value = "90";
+  get("Reef").dispatchEvent(new Event("input"));
+  tick(3);
+  expect(get("Reef").getAttribute("aria-valuetext")).toBe("90%");
   get("crystal").click();
   expect(get("Mirror").value).toBe("65");
   get("resetOptics").click();
   expect(get("Mirror").value).toBe("110");
+  expect(get("Reef").value).toBe("0");
   expect(gl.createProgram.mock.calls.length).toBe(count);
   app.dispose();
 });
@@ -413,5 +418,22 @@ it("isolates persisted rocks and avoids repeated failed recovery", () => {
   const count = context.mock.calls.length;
   canvas.dispatchEvent(new Event("webglcontextrestored"));
   expect(context.mock.calls.length).toBe(count);
+  app.dispose();
+});
+it("clamps Lagoon optics from the URL and ignores nonfinite values", () => {
+  canvas.getContext = mock().context;
+  const app = start(
+    canvas,
+    "bed",
+    new URLSearchParams("lagoon&reef=90&relief=Infinity&grain=900"),
+  );
+  for (const [id, value] of [
+    ["Reef", "90"],
+    ["Relief", "100"],
+    ["Grain", "200"],
+  ])
+    expect(document.querySelector<HTMLInputElement>("#" + id)!.value).toBe(
+      value,
+    );
   app.dispose();
 });
