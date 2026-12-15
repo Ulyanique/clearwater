@@ -404,3 +404,28 @@ test("switches Safe to Lagoon optics live", async ({ page }) => {
   await expect(page.locator("#Shelf")).toHaveValue("170");
   await expect(page.locator("#err")).toBeEmpty();
 });
+test("live recovery isolates saved rocks and returns in Safe mode", async ({
+  page,
+}) => {
+  await page.goto(url + "?lagoon&boulders=90&quality=low");
+  await page.evaluate(async () => {
+    const canvas = document.querySelector("canvas")!;
+    const ext = canvas
+      .getContext("webgl2")!
+      .getExtension("WEBGL_lose_context")!;
+    const lost = new Promise((resolve) =>
+      canvas.addEventListener("webglcontextlost", resolve, { once: true }),
+    );
+    ext.loseContext();
+    await lost;
+    setTimeout(() => ext.restoreContext(), 100);
+  });
+  await expect(page.locator("#activeShader")).toHaveText("Active: safe", {
+    timeout: 30000,
+  });
+  await expect(page.locator("#err")).toBeHidden();
+  await expect(page.locator("#boulders")).toBeDisabled();
+  await expect(page.locator("#boulders")).toHaveValue("90");
+  await page.reload();
+  await expect(page.locator("#activeShader")).toHaveText("Active: safe");
+});

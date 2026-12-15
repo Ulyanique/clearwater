@@ -75,6 +75,14 @@ export function start(
     },
     { signal },
   );
+  function saveDisplay() {
+    try {
+      history.replaceState(null, "", `?${query}${location.hash}`);
+    } catch {
+      /* sandboxed file */
+    }
+  }
+  let recoveryFailed = false;
   canvas.addEventListener(
     "webglcontextlost",
     (e) => {
@@ -82,6 +90,24 @@ export function start(
       stop();
       sound.dispose();
       ui.hidePanel();
+      // Never replay the workload that just lost the context, even on reload.
+      if (!fixed) {
+        for (const key of ["full", "lagoon"]) query.delete(key);
+        query.set("safe", "");
+        query.set("quality", "low");
+        query.set("caustics", "eco");
+        query.set("noglare", "");
+        for (const [id, value] of [
+          ["shader", "safe"],
+          ["quality", "low"],
+          ["causMode", "eco"],
+        ]) {
+          const select = document.getElementById(id) as HTMLSelectElement;
+          select.value = value;
+          select.dispatchEvent(new Event(id === "shader" ? "change" : "input"));
+        }
+        saveDisplay();
+      }
       ui.fail(
         "Graphics context lost. Waiting for recovery… Reload if this persists.",
       );
@@ -97,16 +123,24 @@ export function start(
       ui.fail(`Graphics recovery failed: ${error}`);
     }
   }
-  canvas.addEventListener("webglcontextrestored", restart, { signal });
+  canvas.addEventListener(
+    "webglcontextrestored",
+    () => {
+      if (recoveryFailed) {
+        ui.fail("Automatic recovery stopped. Reload in Safe mode.");
+        return;
+      }
+      restart();
+      recoveryFailed = !session;
+    },
+    { signal },
+  );
   ui.panel.addEventListener(
     "displaychange",
     (event) => {
       ui.setDebug(query.has("debug"));
-      try {
-        history.replaceState(null, "", `?${query}${location.hash}`);
-      } catch {
-        /* sandboxed file */
-      }
+      recoveryFailed = false;
+      saveDisplay();
       restart();
       if (!session) event.preventDefault();
     },
@@ -139,7 +173,9 @@ export function start(
       const scope = own(resourceScope(device));
       const fullscreen = fullscreenTriangle(gl, scope);
       const ocean = own(createOcean(device, fullscreen));
-      const ripples = own(createRipples(device, fullscreen));
+      const mode = (document.getElementById("shader") as HTMLSelectElement)
+        .value;
+      const ripples = own(createRipples(device, fullscreen, mode === "full"));
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const plan = qualityPlan(query, fixed, dpr);
       let startup = plan.adaptive ? new Startup() : null;
@@ -159,8 +195,6 @@ export function start(
         mip: true,
         aniso: 16,
       });
-      const mode = (document.getElementById("shader") as HTMLSelectElement)
-        .value;
       const water = createWaterPass(
         device,
         scope,
@@ -340,7 +374,7 @@ export function start(
           ripples.step(basis, drop, weather.rain, from, {
             bed: beds.indexOf(state.seabed),
             shore,
-            boulders: state.boulders,
+            boulders: water.supportsRocks() ? state.boulders : 0,
             surface: ocean.surfRT.t,
             length: ocean.L,
           });

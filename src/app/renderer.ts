@@ -96,6 +96,9 @@ export function createWaterPass(
   const optics = Array.from(
     document.querySelectorAll<HTMLInputElement>("#optics input"),
   );
+  const supportsRocks = () => mode === "full";
+  (document.getElementById("boulders") as HTMLInputElement).disabled =
+    !supportsRocks();
   document.getElementById("activeShader")!.textContent = "Active: " + mode;
   function render(
     hdrRT: ReturnType<Device["rt"]>,
@@ -197,5 +200,5 @@ export function createWaterPass(
     gl.uniform2fv(u.uCausShift, causShift);
     fullscreen();
   }
-  return Object.assign(render, { resolveShore });
+  return Object.assign(render, { resolveShore, supportsRocks });
 }

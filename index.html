@@ -2161,7 +2161,7 @@ ${excerpt}`);
   var resolve_default = "uniform float uHeight;\nuniform sampler2D uSrc;\nvoid main(){\n  vec4 s = texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0)*uHeight;\n  vec2 sl = vec2(s.y, s.z);\n  o = vec4(s.x, sl, dot(sl,sl));\n}\n";
 
   // src/shaders/ripples/ripple.frag?raw
-  var ripple_default = "uniform vec2 uRainStep; // intensity, simulation step\n// Each cell generates at most one impulse. A raised rim balances the\n// depressed center to limit water-level drift during sustained showers.\nfloat rainImpact(vec2 coord){\n  vec2 grid=coord*12.0;\n  uvec2 id=uvec2(grid);\n  uint bits=(id.x+id.y*12u+uint(uRainStep.y)*144u)*747796405u+2891336453u;\n  bits=((bits>>((bits>>28u)+4u))^bits)*277803737u;\n  bits=(bits>>22u)^bits;\n  if(float(bits&65535u)>=uRainStep.x*3200.0)return 0.0;\n  vec2 center=0.18+0.64*vec2((bits>>16u)&255u,bits>>24u)/255.0;\n  vec2 delta=(fract(grid)-center)*10.0;\n  float r2=dot(delta,delta);\n  return (r2-1.0)*exp(-r2)*0.008;\n}\nuniform vec2 uFrom,uCenter;\nuniform float uSize,uL;\nuniform sampler2D uSurf;\nuniform sampler2D uSrc; uniform vec2 uShift; uniform vec4 uDrop; // xy uv, z radius(uv), w strength\nvoid main(){\n  vec2 px = 1.0/vec2(textureSize(uSrc,0));\n  vec2 uv = vUv + uShift;\n  vec4 c = texture(uSrc, uv);\n  vec2 world=uCenter+(vUv-.5)*uSize;\n  float depth=floorDepth(world);\n  if(uBoulders>0.){\n    // Start above even the tallest crest so dry cells have negative depth.\n    float path=depth+1.;vec3 normal;\n    traceStones(vec3(world.x,1.,world.y),vec3(0.,-1.,0.),path,normal);\n    depth=path-1.;\n  }\n  if(depth<=0.){o=vec4(0.,0.,-1.,0.);return;}\n  vec4 l=texture(uSrc,uv-vec2(px.x,0)),r=texture(uSrc,uv+vec2(px.x,0));\n  vec4 down=texture(uSrc,uv-vec2(0,px.y)),up=texture(uSrc,uv+vec2(0,px.y));\n  // B stores the previous column depth in world coordinates. Symmetric\n  // face conductance discretizes div(depth * grad(h)); a dry face carries\n  // zero flux (reflecting wall). Cap wave speed at the deep-water stencil.\n  vec4 neighborDepth=vec4(l.b,r.b,down.b,up.b);\n  vec4 conductance=clamp(min(neighborDepth,vec4(c.b))/1.2,0.,1.);\n  vec4 delta=vec4(l.r,r.r,down.r,up.r)-c.r;\n  float v=c.g+.225*dot(conductance,delta);\n  v *= 0.9955;\n  float h = c.r + v;\n  h *= 0.9985;\n  if (uDrop.w != 0.0){\n    vec2 span=uFrom-uDrop.xy, offset=vUv-uDrop.xy;\n    float along=clamp(dot(offset,span)/max(dot(span,span),1e-10),0.,1.);\n    float d=length(offset-span*along);\n    float r = uDrop.z; if (d < r){ float f = 0.5+0.5*cos(3.14159*d/r); h -= uDrop.w*f; } }\n  if(uRainStep.x>0.0) h+=rainImpact(vUv);\n  // fade out near borders so the local field blends into open water\n  vec2 e = min(vUv, 1.0-vUv); float edge = smoothstep(0.0, 0.06, min(e.x,e.y));\n  h *= mix(0.9, 1.0, edge); v *= mix(0.9, 1.0, edge);\n  if (uv.x<0.||uv.y<0.||uv.x>1.||uv.y>1.) { h=0.; v=0.; }\n  // A stores the froth left by breaking crests. Let it spread a little\n  // along the waterline and decay even when the next wave is weaker.\n  float foam=0.;\n  if(uBoulders>0.){\n    vec3 ocean=textureLod(uSurf,world/uL,0.).xyz;\n    float shore=1.-smoothstep(.015,.21,depth);\n    float impact=length(ocean.yz)+5.*abs(ocean.x+h)+12.*abs(v);\n    float source=shore*smoothstep(.035,.24,impact);\n    float spread=max(max(l.a,r.a),max(down.a,up.a));\n    foam=max(source,max(.964*c.a,.78*spread))*edge;\n  }\n  o=vec4(h,v,depth,foam);\n}\n";
+  var ripple_default = "uniform vec2 uRainStep; // intensity, simulation step\n// Each cell generates at most one impulse. A raised rim balances the\n// depressed center to limit water-level drift during sustained showers.\nfloat rainImpact(vec2 coord){\n  vec2 grid=coord*12.0;\n  uvec2 id=uvec2(grid);\n  uint bits=(id.x+id.y*12u+uint(uRainStep.y)*144u)*747796405u+2891336453u;\n  bits=((bits>>((bits>>28u)+4u))^bits)*277803737u;\n  bits=(bits>>22u)^bits;\n  if(float(bits&65535u)>=uRainStep.x*3200.0)return 0.0;\n  vec2 center=0.18+0.64*vec2((bits>>16u)&255u,bits>>24u)/255.0;\n  vec2 delta=(fract(grid)-center)*10.0;\n  float r2=dot(delta,delta);\n  return (r2-1.0)*exp(-r2)*0.008;\n}\nuniform vec2 uFrom,uCenter;\nuniform float uSize,uL;\nuniform sampler2D uSurf;\nuniform sampler2D uSrc; uniform vec2 uShift; uniform vec4 uDrop; // xy uv, z radius(uv), w strength\nvoid main(){\n  vec2 px = 1.0/vec2(textureSize(uSrc,0));\n  vec2 uv = vUv + uShift;\n  vec4 c = texture(uSrc, uv);\n  vec2 world=uCenter+(vUv-.5)*uSize;\n  float depth=floorDepth(world);\n#ifndef OPEN_WATER\n  if(uBoulders>0.){\n    // Start above even the tallest crest so dry cells have negative depth.\n    float path=depth+1.;vec3 normal;\n    traceStones(vec3(world.x,1.,world.y),vec3(0.,-1.,0.),path,normal);\n    depth=path-1.;\n  }\n#endif\n  if(depth<=0.){o=vec4(0.,0.,-1.,0.);return;}\n  vec4 l=texture(uSrc,uv-vec2(px.x,0)),r=texture(uSrc,uv+vec2(px.x,0));\n  vec4 down=texture(uSrc,uv-vec2(0,px.y)),up=texture(uSrc,uv+vec2(0,px.y));\n  // B stores the previous column depth in world coordinates. Symmetric\n  // face conductance discretizes div(depth * grad(h)); a dry face carries\n  // zero flux (reflecting wall). Cap wave speed at the deep-water stencil.\n  vec4 neighborDepth=vec4(l.b,r.b,down.b,up.b);\n  vec4 conductance=clamp(min(neighborDepth,vec4(c.b))/1.2,0.,1.);\n  vec4 delta=vec4(l.r,r.r,down.r,up.r)-c.r;\n  float v=c.g+.225*dot(conductance,delta);\n  v *= 0.9955;\n  float h = c.r + v;\n  h *= 0.9985;\n  if (uDrop.w != 0.0){\n    vec2 span=uFrom-uDrop.xy, offset=vUv-uDrop.xy;\n    float along=clamp(dot(offset,span)/max(dot(span,span),1e-10),0.,1.);\n    float d=length(offset-span*along);\n    float r = uDrop.z; if (d < r){ float f = 0.5+0.5*cos(3.14159*d/r); h -= uDrop.w*f; } }\n  if(uRainStep.x>0.0) h+=rainImpact(vUv);\n  // fade out near borders so the local field blends into open water\n  vec2 e = min(vUv, 1.0-vUv); float edge = smoothstep(0.0, 0.06, min(e.x,e.y));\n  h *= mix(0.9, 1.0, edge); v *= mix(0.9, 1.0, edge);\n  if (uv.x<0.||uv.y<0.||uv.x>1.||uv.y>1.) { h=0.; v=0.; }\n  // A stores the froth left by breaking crests. Let it spread a little\n  // along the waterline and decay even when the next wave is weaker.\n  float foam=0.;\n#ifndef OPEN_WATER\n  if(uBoulders>0.){\n    vec3 ocean=textureLod(uSurf,world/uL,0.).xyz;\n    float shore=1.-smoothstep(.015,.21,depth);\n    float impact=length(ocean.yz)+5.*abs(ocean.x+h)+12.*abs(v);\n    float source=shore*smoothstep(.035,.24,impact);\n    float spread=max(max(l.a,r.a),max(down.a,up.a));\n    foam=max(source,max(.964*c.a,.78*spread))*edge;\n  }\n#endif\n  o=vec4(h,v,depth,foam);\n}\n";
 
   // src/shaders/ripples/rippleNormals.frag?raw
   var rippleNormals_default = "uniform sampler2D uSrc; uniform float uTexel;  // metres per texel\nvoid main(){\n  vec2 px = 1.0/vec2(textureSize(uSrc,0));\n  vec4 c=texture(uSrc,vUv);\n  vec4 l=texture(uSrc,vUv-vec2(px.x,0)),r=texture(uSrc,vUv+vec2(px.x,0));\n  vec4 down=texture(uSrc,vUv-vec2(0,px.y)),up=texture(uSrc,vUv+vec2(0,px.y));\n  vec4 d=(vec4(l.r,r.r,down.r,up.r)-c.r)*step(0.,vec4(l.b,r.b,down.b,up.b));\n  vec2 slope=vec2(d.y-d.x,d.w-d.z)/(2.*uTexel);\n  o=c.b<0.?vec4(0.):vec4(c.r,slope,dot(d,vec4(1.))/(uTexel*uTexel));\n}\n";
@@ -2264,6 +2264,10 @@ const int HALF_GRID = GRID_SIZE / 2;
     "#define OPEN_WATER\n" + surface_default + noise_default + weather_default + atmosphere_default + coast_default + bathymetry_default + seabed_default + lagoon_default,
     "lagoon"
   );
+  var openRipple = pass(
+    "#define OPEN_WATER\n" + noise_default + coast_default + bathymetry_default + ripple_default,
+    "openRipple"
+  );
 
   // src/webgl/resources.ts
   function resourceScope(device) {
@@ -2362,7 +2366,7 @@ const int HALF_GRID = GRID_SIZE / 2;
   }
 
   // src/simulation/ripples.ts
-  function createRipples(device, fullscreen) {
+  function createRipples(device, fullscreen, rocksEnabled = true) {
     const { gl, target, bindT } = device;
     const { rt, prog, dispose } = resourceScope(device);
     try {
@@ -2409,7 +2413,7 @@ const int HALF_GRID = GRID_SIZE / 2;
       );
       let ripIdx = 0;
       const center = [0, 0];
-      const pRipple = prog(...shaders.ripple);
+      const pRipple = prog(...rocksEnabled ? shaders.ripple : openRipple);
       const pRipN = prog(...shaders.rippleNormals);
       const ripN = rt(RN, RN, gl.RGBA16F, { wrap: gl.CLAMP_TO_EDGE });
       gl.bindFramebuffer(gl.FRAMEBUFFER, rip[0].fb);
@@ -3738,6 +3742,8 @@ ${details}` : "");
     const optics = Array.from(
       document.querySelectorAll("#optics input")
     );
+    const supportsRocks = () => mode === "full";
+    document.getElementById("boulders").disabled = !supportsRocks();
     document.getElementById("activeShader").textContent = "Active: " + mode;
     function render(hdrRT, B, t, {
       SUNV: manual,
@@ -3827,7 +3833,7 @@ ${details}` : "");
       gl.uniform2fv(u.uCausShift, causShift);
       fullscreen();
     }
-    return Object.assign(render, { resolveShore });
+    return Object.assign(render, { resolveShore, supportsRocks });
   }
 
   // src/app/application.ts
@@ -3869,6 +3875,13 @@ ${details}` : "");
       },
       { signal }
     );
+    function saveDisplay() {
+      try {
+        history.replaceState(null, "", `?${query}${location.hash}`);
+      } catch {
+      }
+    }
+    let recoveryFailed = false;
     canvas.addEventListener(
       "webglcontextlost",
       (e) => {
@@ -3876,6 +3889,23 @@ ${details}` : "");
         stop();
         sound.dispose();
         ui.hidePanel();
+        if (!fixed) {
+          for (const key of ["full", "lagoon"]) query.delete(key);
+          query.set("safe", "");
+          query.set("quality", "low");
+          query.set("caustics", "eco");
+          query.set("noglare", "");
+          for (const [id, value] of [
+            ["shader", "safe"],
+            ["quality", "low"],
+            ["causMode", "eco"]
+          ]) {
+            const select = document.getElementById(id);
+            select.value = value;
+            select.dispatchEvent(new Event(id === "shader" ? "change" : "input"));
+          }
+          saveDisplay();
+        }
         ui.fail(
           "Graphics context lost. Waiting for recovery\u2026 Reload if this persists."
         );
@@ -3891,15 +3921,24 @@ ${details}` : "");
         ui.fail(`Graphics recovery failed: ${error}`);
       }
     }
-    canvas.addEventListener("webglcontextrestored", restart, { signal });
+    canvas.addEventListener(
+      "webglcontextrestored",
+      () => {
+        if (recoveryFailed) {
+          ui.fail("Automatic recovery stopped. Reload in Safe mode.");
+          return;
+        }
+        restart();
+        recoveryFailed = !session;
+      },
+      { signal }
+    );
     ui.panel.addEventListener(
       "displaychange",
       (event) => {
         ui.setDebug(query.has("debug"));
-        try {
-          history.replaceState(null, "", `?${query}${location.hash}`);
-        } catch {
-        }
+        recoveryFailed = false;
+        saveDisplay();
         restart();
         if (!session) event.preventDefault();
       },
@@ -4023,7 +4062,7 @@ ${details}` : "");
             ripples.step(basis, drop, weather.rain, from, {
               bed: beds.indexOf(state.seabed),
               shore,
-              boulders: state.boulders,
+              boulders: water.supportsRocks() ? state.boulders : 0,
               surface: ocean.surfRT.t,
               length: ocean.L
             });
@@ -4079,7 +4118,8 @@ ${details}` : "");
         const scope = own(resourceScope(device));
         const fullscreen = fullscreenTriangle(gl, scope);
         const ocean = own(createOcean(device, fullscreen));
-        const ripples = own(createRipples(device, fullscreen));
+        const mode = document.getElementById("shader").value;
+        const ripples = own(createRipples(device, fullscreen, mode === "full"));
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const plan = qualityPlan(query, fixed, dpr);
         let startup = plan.adaptive ? new Startup() : null;
@@ -4097,7 +4137,6 @@ ${details}` : "");
           mip: true,
           aniso: 16
         });
-        const mode = document.getElementById("shader").value;
         const water = createWaterPass(
           device,
           scope,

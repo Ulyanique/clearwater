@@ -387,3 +387,31 @@ it.each(["lagoon", "full"])("recovers from %s shader failure", (mode) => {
   );
   app.dispose();
 });
+it("isolates persisted rocks and avoids repeated failed recovery", () => {
+  const { gl, context } = mock();
+  canvas.getContext = context;
+  const query = new URLSearchParams("full&boulders=95&caustics=rgb");
+  const app = start(canvas, "bed", query);
+  canvas.dispatchEvent(new Event("webglcontextlost"));
+  gl.shaderSource.mockClear();
+  canvas.dispatchEvent(new Event("webglcontextrestored"));
+  image.dispatchEvent(new Event("load"));
+  tick(0);
+  expect(query.has("safe")).toBe(true);
+  expect(query.has("full")).toBe(false);
+  expect(app.state.boulders).toBe(0.95);
+  expect(gl.shaderSource.mock.calls.map(([, s]) => s).join("")).not.toContain(
+    "struct Stone",
+  );
+  expect(document.querySelector<HTMLInputElement>("#boulders")!.disabled).toBe(
+    true,
+  );
+  expect(gl.drawElementsInstanced).toHaveBeenCalledOnce();
+  canvas.dispatchEvent(new Event("webglcontextlost"));
+  context.mockReturnValueOnce(null);
+  canvas.dispatchEvent(new Event("webglcontextrestored"));
+  const count = context.mock.calls.length;
+  canvas.dispatchEvent(new Event("webglcontextrestored"));
+  expect(context.mock.calls.length).toBe(count);
+  app.dispose();
+});

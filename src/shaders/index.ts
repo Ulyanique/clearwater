@@ -99,3 +99,8 @@ export const lagoonWater = pass(
     lagoon,
   "lagoon",
 );
+
+export const openRipple = pass(
+  "#define OPEN_WATER\n" + noise + coast + bathymetry + ripple,
+  "openRipple",
+);

@@ -23,12 +23,14 @@ void main(){
   vec4 c = texture(uSrc, uv);
   vec2 world=uCenter+(vUv-.5)*uSize;
   float depth=floorDepth(world);
+#ifndef OPEN_WATER
   if(uBoulders>0.){
     // Start above even the tallest crest so dry cells have negative depth.
     float path=depth+1.;vec3 normal;
     traceStones(vec3(world.x,1.,world.y),vec3(0.,-1.,0.),path,normal);
     depth=path-1.;
   }
+#endif
   if(depth<=0.){o=vec4(0.,0.,-1.,0.);return;}
   vec4 l=texture(uSrc,uv-vec2(px.x,0)),r=texture(uSrc,uv+vec2(px.x,0));
   vec4 down=texture(uSrc,uv-vec2(0,px.y)),up=texture(uSrc,uv+vec2(0,px.y));
@@ -55,6 +57,7 @@ void main(){
   // A stores the froth left by breaking crests. Let it spread a little
   // along the waterline and decay even when the next wave is weaker.
   float foam=0.;
+#ifndef OPEN_WATER
   if(uBoulders>0.){
     vec3 ocean=textureLod(uSurf,world/uL,0.).xyz;
     float shore=1.-smoothstep(.015,.21,depth);
@@ -63,5 +66,6 @@ void main(){
     float spread=max(max(l.a,r.a),max(down.a,up.a));
     foam=max(source,max(.964*c.a,.78*spread))*edge;
   }
+#endif
   o=vec4(h,v,depth,foam);
 }

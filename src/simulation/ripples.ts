@@ -1,10 +1,11 @@
-import { shaders } from "../shaders";
+import { shaders, openRipple } from "../shaders";
 import type { createDevice } from "../webgl/context";
 import { resourceScope } from "../webgl/resources";
 import { RN, RSIZE, TEXEL, shiftWindow, type View } from "./rippleWindow";
 export function createRipples(
   device: ReturnType<typeof createDevice>,
   fullscreen: () => void,
+  rocksEnabled = true,
 ) {
   const { gl, target, bindT } = device;
   const { rt, prog, dispose } = resourceScope(device);
@@ -14,7 +15,7 @@ export function createRipples(
     );
     let ripIdx = 0;
     const center = [0, 0];
-    const pRipple = prog(...shaders.ripple);
+    const pRipple = prog(...(rocksEnabled ? shaders.ripple : openRipple));
     const pRipN = prog(...shaders.rippleNormals);
     const ripN = rt(RN, RN, gl.RGBA16F, { wrap: gl.CLAMP_TO_EDGE });
     gl.bindFramebuffer(gl.FRAMEBUFFER, rip[0].fb);
