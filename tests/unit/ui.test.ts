@@ -232,6 +232,8 @@ it("restores the running sky clock and accepts pre-sky saves", () => {
   delete old.draw;
   delete old.leaves;
   delete old.particles;
+  delete old.grass;
+  delete old.boulders;
   delete old.seabed;
   delete old.rays;
   delete old.bubbles;
@@ -281,6 +283,8 @@ it("saves and resets water effects", () => {
 });
 it.each([
   { leaves: 101 },
+  { grass: -1 },
+  { boulders: 101 },
   { seabed: "invalid" },
   { draw: 1 },
   { rays: 101 },
@@ -342,4 +346,19 @@ it("persists seabed choices and resets to coastal mix", () => {
   expect(ui.state.seabed).toBe("sand");
   document.querySelector("form")!.reset();
   expect(ui.state.seabed).toBe("mixed");
+});
+it("persists outcrop height and seagrass independently of the seabed", () => {
+  ui.dispose();
+  ui = mountUI(
+    false,
+    false,
+    new URLSearchParams("bed=river&boulders=100&grass=65"),
+  );
+  expect(ui.state).toMatchObject({ seabed: "river", boulders: 1, grass: 0.65 });
+  ui.dispose();
+  document.body.innerHTML = markup;
+  ui = mountUI(false, false);
+  expect(ui.state).toMatchObject({ seabed: "river", boulders: 1, grass: 0.65 });
+  document.querySelector("form")!.reset();
+  expect(ui.state).toMatchObject({ boulders: 0, grass: 0 });
 });

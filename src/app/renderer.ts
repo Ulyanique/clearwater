@@ -36,6 +36,8 @@ export function createWaterPass(
       caustic,
       clouds,
       leaves,
+      boulders,
+      grass,
       bubbles,
       particles,
       rays,
@@ -68,6 +70,8 @@ export function createWaterPass(
     gl.uniform1f(u.uParticles, particles);
     gl.uniform1f(u.uRays, rays);
     gl.uniform1i(u.uLayers, quality < 0.65 ? 2 : quality < 0.85 ? 4 : 6);
+    gl.uniform1f(u.uGrass, grass);
+    gl.uniform1f(u.uBoulders, boulders);
     gl.uniform1f(u.uLeaves, leaves);
     gl.uniform2f(u.uWind, weather.vx, weather.vz);
     gl.uniform2f(u.uDrift, weather.x, weather.z);

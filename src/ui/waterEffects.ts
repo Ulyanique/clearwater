@@ -1,5 +1,12 @@
 import { paint } from "./range";
-const defaults = { leaves: 0, bubbles: 0, particles: 100, rays: 0 };
+const defaults = {
+  boulders: 0,
+  grass: 0,
+  leaves: 0,
+  bubbles: 0,
+  particles: 100,
+  rays: 0,
+};
 type Effects = typeof defaults;
 const keys = Object.keys(defaults) as (keyof Effects)[];
 function valid(key: keyof Effects, n: number) {

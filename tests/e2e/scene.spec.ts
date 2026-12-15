@@ -5,7 +5,7 @@ test("scene keyboard controls and reset", async ({ page }) => {
   await page.locator("summary").click();
   await page.locator("#density").focus();
   await page.keyboard.press("ArrowRight");
-  await expect(page.locator("output").first()).toHaveText("101%");
+  await expect(page.locator('label[for="density"] output')).toHaveText("101%");
   expect(await page.evaluate("Clearwater.app.state.density")).toBe(1.01);
   await page.getByRole("button", { name: "Reset scene" }).click();
   expect(await page.evaluate("Clearwater.app.state.density")).toBe(1);
@@ -317,6 +317,25 @@ for (const bed of ["sand", "river", "rock"])
     await expect(page.locator("#err")).toBeEmpty();
     await expect(page.locator("#seabed")).toHaveValue(bed);
     await expect(page.locator("canvas")).toHaveScreenshot(`bed-${bed}.png`, {
+      maxDiffPixels: 50,
+      timeout: 30000,
+    });
+  });
+for (const [name, pitch] of [
+  ["shoal", -0.7],
+  ["shoal-low", -0.32],
+] as const)
+  test(`reference: boulders ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 420 });
+    await page.goto(
+      url +
+        `?t=5&frames=1&noglare&pitch=${pitch}&bed=sand&boulders=100&grass=90`,
+    );
+    await page.waitForFunction(
+      'window.__frames===1 || !document.querySelector("#err").hidden',
+    );
+    await expect(page.locator("#err")).toBeEmpty();
+    await expect(page.locator("canvas")).toHaveScreenshot(`${name}.png`, {
       maxDiffPixels: 50,
       timeout: 30000,
     });

@@ -43,6 +43,12 @@ void main(){
   vec3 rr = reflect(wd, n); rr.y = abs(rr.y);
   vec3 refl = sky(rr) * 1.25;
 
+  if(uBoulders>0.0 && t<24.0){
+    float reflectedDistance=16.;vec3 reflectedN;
+    if(traceStones(P,rr,reflectedDistance,reflectedN)>=0)
+      refl=exposedStone(P+rr*reflectedDistance,reflectedN,-rr,SUN);
+  }
+
   // sun glints: GGX with slope-variance widening (LEAN-style)
   float a2 = 0.00012 + 1.2*var;
   vec3 h = normalize(v + uSun);
@@ -60,16 +66,37 @@ void main(){
   for (int i=0;i<2;i++){ fy = -floorDepth(FP.xz); s = (fy - P.y)/tr.y; FP = P + tr*s; }
   s = max(s, 0.0);
 
+  int stone=-1;vec3 rockN=vec3(0.,1.,0.);
+  bool nearby=uBoulders>0.0 && length(P.xz-vec2(0.,-3.))<10.;
+  if(nearby){
+    stone=traceStones(P,tr,s,rockN);
+    FP=P+tr*s;
+  }
+  float grass=0.;
+  if(uGrass>0. && dist<11.){
+    grass=seaGrass(P,tr,s);
+    if(grass>0.){FP=P+tr*s;stone=-1;}
+  }
   float hgt;
   vec3 alb=bedColor(FP.xz,hgt);
 
   vec3 sunT = refract(-uSun, vec3(0,1,0), 1.0/IOR);
   float Ts = 1.0 - fresnel(uSun.y, IOR);
   float depthHere = max(P.y - FP.y, 0.0);
+  float contact=0.,visibility=1.;
+  if(nearby){
+    contact=stoneContact(FP,stone,-sunT,depthHere/(-sunT.y),visibility);
+    if(stone>=0){alb=granite(FP,rockN);hgt=.45;}
+    else {
+      float drift=contact*(1.-smoothstep(.18,.56,hgt))*(.65+.35*vnoise(FP.xz*21.));
+      alb=mix(alb,vec3(.48,.38,.24),drift);
+    }
+  }
+  if(grass>0.){alb=mix(vec3(.038,.055,.009),vec3(.26,.38,.055),grass);hgt=.38;}
   // relief: nudge caustic lookup by pseudo height along the sun path; darken gaps a little
   vec2 cuv = (FP.xz - uCausShift + sunT.xz/(-sunT.y)*(hgt-0.35)*0.05)/uL;
   // Reproject the reference caustics plane to the local bottom depth.
-  if(uBed!=0) cuv+=sunT.xz*(uDepth+FP.y)/(-sunT.y*uL);
+  if(uBed!=0 || stone>=0) cuv+=sunT.xz*(uDepth+FP.y)/(-sunT.y*uL);
   vec3 caus = texture(uCaus, cuv, 1.0).rgb;
   if(uBed==1) caus=mix(vec3(1.0),caus,.64);
   // touch ripples focus light too: first-order lensing from the local curvature where the sun ray entered
@@ -80,7 +107,15 @@ void main(){
   if (uCaustic != 1.0) caus = max(vec3(0.), mix(vec3(1.), caus, uCaustic));
   vec3 SIG_T = (SIG_A + SIG_S) * uDensity * mix(vec3(1.),vec3(2.0,0.82,0.54),uTint);
   vec3 Esun = SUN * Ts * exp(-SIG_T*depthHere/(-sunT.y)) * caus * (-sunT.y) * mix(0.75, 1.0, ao);
-  if(uBed!=0){
+  if(nearby){
+    Esun*=mix(.15,1.,visibility);
+    ao*=1.-.64*contact;
+    Esun*=1.-.38*contact;
+  }
+  if(stone>=0){
+    Esun*=max(0.,dot(rockN,-sunT))/(-sunT.y);
+    ao*=.55+.45*max(rockN.y,0.);
+  }else if(uBed!=0){
     // Orient direct lighting to the same relief used for ray intersection.
     vec2 e=vec2(0.012,0.0);
     float d=floorDepth(FP.xz);
@@ -108,6 +143,13 @@ void main(){
 
   if(uLeaves>0.0 && dist<7.0) col=floatLeaves(col,P.xz,slope,dist,SUN,skyIrr);
 
+  if(uBoulders>0.0 && rd.y<0.){
+    vec3 airN;float airDistance=dist;
+    if(traceStones(uCam,rd,airDistance,airN)>=0){
+      col=exposedStone(uCam+rd*airDistance,airN,-rd,SUN);
+      dist=airDistance;
+    }
+  }
   // distant haze over the water
   float haze = 1.0 - exp(-dist*0.004);
   float muh = max(dot(normalize(vec3(wd.x,0.0,wd.z)), uSun), 0.0);

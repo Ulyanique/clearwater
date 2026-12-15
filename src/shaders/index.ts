@@ -1,3 +1,5 @@
+import grass from "./water/grass.glsl?raw";
+import boulders from "./water/boulders.glsl?raw";
 import underwater from "./water/underwater.glsl?raw";
 import fullscreen from "./common/fullscreen.vert?raw";
 import header from "./common/header.glsl?raw";
@@ -41,6 +43,8 @@ export const shaders = {
       seabed +
       fresnel +
       underwater +
+      grass +
+      boulders +
       water,
     "water",
   ),

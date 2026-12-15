@@ -131,3 +131,9 @@ Scene and weather presets ease into their new values over two seconds. Enable **
 **Scene → Water → Seabed** chooses the original Coastal mix (`?bed=mixed`), shallow Rippled sand (`?bed=sand`), River stones (`?bed=river`) or Fractured rock (`?bed=rock`). The new beds use world-space relief for the refracted ray intersection and direct light orientation. Caustics are reprojected from the reference plane to local depth, not retraced per stone. The selection persists in scene JSON; older saves default to Coastal mix.
 
 Use **W/S** to move forward/back and **A/D** to strafe relative to the viewing direction. Drag to turn while moving. Speed eases in and out, up to 1.35 m/s in manual mode. **Scene → Camera → Glide** travels along a slow curved path without a keyboard; Ambient also drifts. Drawing pauses travel. Reset scene returns to the starting position. Try `?bed=sand&pitch=-1.08`, then enable Glide to watch light move over the ridges.
+
+### Rocky shoal
+
+Under **Scene → Water**, raise **Boulder height** to 100% to expose a group of ten rocks in front of the starting camera. Lower the slider to submerge the outcrop. **Seagrass** controls the density of rooted, swaying blades independently. Both controls default to zero and work with all four beds. For a close view, reset the camera and try `?bed=sand&boulders=100&grass=65&pitch=-0.7`.
+
+The renderer intersects clipped ellipsoids in world space for the direct, reflected and refracted rays. Soft shadows use the enclosing ellipsoids; sediment is a material blend, not transported grains. Seagrass uses two sets of submerged ribbons with wind-modulated sway. These are visual features: the ripple solver does not yet treat the rocks as solid boundaries.
