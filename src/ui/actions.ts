@@ -10,6 +10,52 @@ export function bindActions(
     scale = get("scale") as HTMLInputElement,
     glare = get("glare") as HTMLInputElement,
     monitor = get("monitor") as HTMLInputElement;
+  const shader = get("shader") as HTMLSelectElement;
+  shader.value = query.has("safe")
+    ? "safe"
+    : query.has("full")
+      ? "full"
+      : query.has("lagoon") ||
+          (!query.has("t") && /Windows NT/.test(navigator.userAgent))
+        ? "lagoon"
+        : "full";
+  function explain() {
+    get("optics").hidden = shader.value !== "lagoon";
+    get("shaderNote").textContent =
+      shader.value === "full"
+        ? "Shore & underwater life. May stall some drivers. Reload to undo."
+        : "Open water only · shore and wildlife disabled.";
+  }
+  explain();
+  shader.addEventListener("change", explain, { signal });
+  const optics = Array.from(
+    document.querySelectorAll<HTMLInputElement>("#optics input"),
+  );
+  for (const input of optics) {
+    paint(input);
+    input.addEventListener("input", () => paint(input), { signal });
+  }
+  const causMode = get("causMode") as HTMLSelectElement;
+  causMode.value = query.get("caustics") ?? "auto";
+  for (const [id, values] of Object.entries({
+    crystal: [65, 125, 65, 55, 85, 120],
+    deepBlue: [150, 80, 140, 170, 140, 80],
+    resetOptics: [],
+  })) {
+    get(id).addEventListener(
+      "click",
+      () => {
+        optics.forEach((input, i) => {
+          input.value = String(values[i] ?? input.defaultValue);
+          paint(input);
+        });
+      },
+      { signal },
+    );
+  }
+  get("applyShader").addEventListener("click", () => get("apply").click(), {
+    signal,
+  });
   const notice = get("notice");
   quality.value = query.get("quality") ?? "auto";
   if (!quality.value) quality.value = "auto";
@@ -28,6 +74,9 @@ export function bindActions(
   get("apply").addEventListener(
     "click",
     () => {
+      if (causMode.value === "eco" || causMode.value === "rgb")
+        query.set("caustics", causMode.value);
+      else query.delete("caustics");
       query.set("quality", quality.value);
       query.set("scale", String(scale.valueAsNumber / 100));
       if (glare.checked) query.delete("noglare");

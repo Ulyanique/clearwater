@@ -10,7 +10,7 @@ import type {
   mountUI,
 } from "../index";
 import type { resourceScope } from "../webgl/resources";
-import { shaders, bareCoast, compactWater } from "../shaders";
+import { shaders, bareCoast, compactWater, lagoonWater } from "../shaders";
 export const DEPTH = 1.6;
 type Device = ReturnType<typeof createDevice>;
 export function createWaterPass(
@@ -23,7 +23,7 @@ export function createWaterPass(
   pebTex: WebGLTexture,
   initialShore: number,
   initialVegetation: number,
-  compact: boolean,
+  mode: string,
 ) {
   const { gl, bindT, target } = device;
   const { surfRT, L } = ocean;
@@ -34,7 +34,16 @@ export function createWaterPass(
   > = {};
   const failed = new Set<string>();
   function program(shore: number, vegetation: number) {
-    if (compact) return (cache.water ??= scope.prog(...compactWater));
+    if (mode === "lagoon") {
+      try {
+        return (cache.water ??= scope.prog(...lagoonWater));
+      } catch (error) {
+        if (gl.isContextLost()) throw error;
+        console.warn("Lagoon unavailable", error);
+        mode = "safe";
+      }
+    }
+    if (mode === "safe") return (cache.water ??= scope.prog(...compactWater));
     if (shore > 0) {
       for (const key of ["coast", "sand"] as const) {
         if ((key === "coast" && vegetation <= 0) || failed.has(key)) continue;
@@ -55,7 +64,7 @@ export function createWaterPass(
     } catch (error) {
       if (gl.isContextLost()) throw error;
       console.warn("Using compact water", error);
-      compact = true;
+      mode = "safe";
       return (cache.water = scope.prog(...compactWater));
     }
   }
@@ -84,6 +93,10 @@ export function createWaterPass(
     return atlas;
   }
   program(initialShore, initialVegetation);
+  const optics = Array.from(
+    document.querySelectorAll<HTMLInputElement>("#optics input"),
+  );
+  document.getElementById("activeShader")!.textContent = "Active: " + mode;
   function render(
     hdrRT: ReturnType<Device["rt"]>,
     B: ReturnType<typeof cameraBasis>,
@@ -131,6 +144,9 @@ export function createWaterPass(
     bindT(3, ripples.texture);
     bindT(4, ripples.field);
     const u = pMain.u;
+    if (mode === "lagoon")
+      for (const input of optics)
+        gl.uniform1f(u["u" + input.id], input.valueAsNumber / 100);
     gl.uniform1i(u.uField, 4);
     gl.uniform1i(u.uBed, beds.indexOf(seabed));
     gl.uniform1f(u.uEntry, burst);

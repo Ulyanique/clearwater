@@ -340,6 +340,72 @@
     </section>
     <section id="display" hidden>
       <label
+        >Water shader<select id="shader">
+          <option value="lagoon">Lagoon · detailed</option>
+          <option value="safe">Safe · simple</option>
+          <option value="full">Full · experimental</option>
+        </select></label
+      >
+      <small id="activeShader"></small><small id="shaderNote"></small>
+      <button id="applyShader" type="button">Switch shader</button>
+      <div id="optics">
+        <div class="pair">
+          <button type="button" id="crystal">Crystal</button
+          ><button type="button" id="deepBlue">Deep blue</button>
+        </div>
+        <label for="Mirror"
+          >Sky reflection<output></output
+          ><input
+            id="Mirror"
+            type="range"
+            min="0"
+            max="200"
+            value="110" /></label
+        ><label for="Spark"
+          >Sun glitter<output></output
+          ><input id="Spark" type="range" min="0" max="200" value="90" /></label
+        ><label for="Detail"
+          >Fine waves<output></output
+          ><input
+            id="Detail"
+            type="range"
+            min="0"
+            max="200"
+            value="100" /></label
+        ><label for="Shelf"
+          >Water depth<output></output
+          ><input
+            id="Shelf"
+            type="range"
+            min="25"
+            max="200"
+            value="85" /></label
+        ><label for="Scatter"
+          >Water glow<output></output
+          ><input
+            id="Scatter"
+            type="range"
+            min="0"
+            max="200"
+            value="100" /></label
+        ><label for="Grain"
+          >Seabed scale<output></output
+          ><input
+            id="Grain"
+            type="range"
+            min="30"
+            max="200"
+            value="100" /></label
+        ><button type="button" id="resetOptics">Reset Lagoon optics</button>
+      </div>
+      <label
+        >Caustics<select id="causMode">
+          <option value="auto">Match quality</option>
+          <option value="eco">Eco · single pass</option>
+          <option value="rgb">Spectral · RGB</option>
+        </select></label
+      >
+      <label
         >Quality<select id="quality">
           <option value="auto">Auto</option>
           <option value="low">Low</option>

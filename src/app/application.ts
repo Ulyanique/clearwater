@@ -144,11 +144,14 @@ export function start(
       const plan = qualityPlan(query, fixed, dpr);
       let startup = plan.adaptive ? new Startup() : null;
       const gate = own(frameGate(gl));
+      const eco = query.get("caustics") === "eco";
       let caustics = createCaustics(
         device,
         ocean.L,
         DEPTH,
-        !!startup || query.get("quality") === "low",
+        eco ||
+          (query.get("caustics") !== "rgb" &&
+            (!!startup || query.get("quality") === "low")),
       );
       own({ dispose: () => caustics.dispose() });
       const texture = scope.tex(1024, 1024, gl.SRGB8_ALPHA8, {
@@ -156,14 +159,8 @@ export function start(
         mip: true,
         aniso: 16,
       });
-      const compact =
-        query.has("safe") ||
-        (!fixed &&
-          !query.has("full") &&
-          /Windows NT/.test(navigator.userAgent));
-      if (compact)
-        document.getElementById("notice")!.textContent =
-          "Compatibility mode · open water only";
+      const mode = (document.getElementById("shader") as HTMLSelectElement)
+        .value;
       const water = createWaterPass(
         device,
         scope,
@@ -174,7 +171,7 @@ export function start(
         texture,
         ui.state.shore,
         ui.state.vegetation,
-        compact,
+        mode,
       );
       let pipeline = createPost(
         device,
@@ -261,9 +258,11 @@ export function start(
           if (next !== quality) {
             if (next === plan.scale) {
               startup = null;
-              const full = createCaustics(device, ocean.L, DEPTH);
-              caustics.dispose();
-              caustics = full;
+              if (!eco && query.get("caustics") !== "rgb") {
+                const full = createCaustics(device, ocean.L, DEPTH);
+                caustics.dispose();
+                caustics = full;
+              }
               if (plan.glare) {
                 const post = createPost(
                   device,

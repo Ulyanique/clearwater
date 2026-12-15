@@ -397,6 +397,24 @@ body.idle canvas {
 #camera .pair {
   margin-bottom: 12px;
 }
+#display small {
+  display: block;
+  line-height: 1.45;
+  margin: 5px 2px 10px;
+  color: #c7dfdf;
+}
+#display #activeShader {
+  color: #93efda;
+  font-weight: 600;
+}
+#display #applyShader,
+#display #resetOptics,
+#optics .pair {
+  margin-bottom: 14px;
+}
+#display #applyShader {
+  background: #58c6b336;
+}
 </style>
   </head>
   <body>
@@ -742,6 +760,72 @@ body.idle canvas {
       /></label>
     </section>
     <section id="display" hidden>
+      <label
+        >Water shader<select id="shader">
+          <option value="lagoon">Lagoon · detailed</option>
+          <option value="safe">Safe · simple</option>
+          <option value="full">Full · experimental</option>
+        </select></label
+      >
+      <small id="activeShader"></small><small id="shaderNote"></small>
+      <button id="applyShader" type="button">Switch shader</button>
+      <div id="optics">
+        <div class="pair">
+          <button type="button" id="crystal">Crystal</button
+          ><button type="button" id="deepBlue">Deep blue</button>
+        </div>
+        <label for="Mirror"
+          >Sky reflection<output></output
+          ><input
+            id="Mirror"
+            type="range"
+            min="0"
+            max="200"
+            value="110" /></label
+        ><label for="Spark"
+          >Sun glitter<output></output
+          ><input id="Spark" type="range" min="0" max="200" value="90" /></label
+        ><label for="Detail"
+          >Fine waves<output></output
+          ><input
+            id="Detail"
+            type="range"
+            min="0"
+            max="200"
+            value="100" /></label
+        ><label for="Shelf"
+          >Water depth<output></output
+          ><input
+            id="Shelf"
+            type="range"
+            min="25"
+            max="200"
+            value="85" /></label
+        ><label for="Scatter"
+          >Water glow<output></output
+          ><input
+            id="Scatter"
+            type="range"
+            min="0"
+            max="200"
+            value="100" /></label
+        ><label for="Grain"
+          >Seabed scale<output></output
+          ><input
+            id="Grain"
+            type="range"
+            min="30"
+            max="200"
+            value="100" /></label
+        ><button type="button" id="resetOptics">Reset Lagoon optics</button>
+      </div>
+      <label
+        >Caustics<select id="causMode">
+          <option value="auto">Match quality</option>
+          <option value="eco">Eco · single pass</option>
+          <option value="rgb">Spectral · RGB</option>
+        </select></label
+      >
       <label
         >Quality<select id="quality">
           <option value="auto">Auto</option>
@@ -2140,6 +2224,9 @@ ${excerpt}`);
   // src/shaders/water/compact.frag?raw
   var compact_default = "// Compatibility path: no terrain traversal, foliage, or nested ray searches.\nuniform float uCaustic,uPower,uNight;\nvoid main(){\n  vec2 p=vUv*2.-1.;\n  vec3 d=normalize(uF+uTanF*(p.x*uAspect*uR+p.y*uU));\n  vec3 sky=mix(vec3(.68,.83,.94),vec3(.09,.31,.64),max(d.y,0.));\n  float h=max(.03,uCam.y);\n  vec2 x=uCam.xz+d.xz*h/max(.008,-d.y);\n  vec2 local=(x-uRipCenter)/uRipSize;\n  vec2 slope=texture(uSurf,x/uL).yz+texture(uRip,local+.5).yz*(1.-smoothstep(.42,.5,max(abs(local.x),abs(local.y))));\n  vec3 n=normalize(vec3(-slope.x,1.,-slope.y));\n  vec3 r=refract(d,n,1./IOR);\n  vec2 bed=x+r.xz*uDepth/max(.25,-r.y);\n  float path=uDepth/max(.25,-r.y)+length(x-uCam.xz)*.1;\n  if(uCam.y<0.){\n    path=max(.05,uDepth+uCam.y)/max(.02,-d.y);\n    bed=uCam.xz+d.xz*path;\n    sky=vec3(.06,.42,.46);\n  }\n  vec3 light=texture(uCaus,(bed-uCausShift)/uL,1.).rgb;\n  vec3 sand=texture(uPeb,bed/2.3).rgb*max(vec3(.1),mix(vec3(1.),light,uCaustic));\n  vec3 water=mix(vec3(.018,.16,.19),sand,exp(-SIG_A*uDensity*path));\n  float f=.02+.98*pow(1.-clamp(dot(-d,n),0.,1.),5.);\n  float glint=pow(max(0.,dot(reflect(d,n),uSun)),350.);\n  if(uCam.y>=0.)water=mix(water,sky,f)+glint*DAYLIGHT;\n  vec3 color=mix(water,sky,smoothstep(-.035,0.,d.y));\n  o=vec4(color*(.04+uPower*max(.12,uSun.y)) * mix(vec3(1.),vec3(.3,.45,.8),uNight),1.);\n}\n";
 
+  // src/shaders/water/lagoon.frag?raw
+  var lagoon_default = "// Lagoon optics: one refracted bottom sample, no shoreline ray marches.\nuniform float uTint,uCaustic,uMirror,uSpark,uDetail,uShelf,uScatter,uGrain;\nvoid main(){\n  vec2 p=vUv*2.-1.;\n  vec3 d=normalize(uF+uTanF*(p.x*uAspect*uR+p.y*uU));\n  float h=max(.035,uCam.y), down=max(.008,-d.y);\n  vec2 x=uCam.xz+d.xz*h/down;\n  float wave=texture(uSurf,x/uL).x;\n  x=uCam.xz+d.xz*max(.01,h-wave)/down;\n  vec2 local=(x-uRipCenter)/uRipSize;\n  vec2 slope=texture(uSurf,x/uL).yz;\n  mat2 rot=mat2(.8,-.6,.6,.8);\n  slope+=uDetail*.23*transpose(rot)*texture(uSurf,rot*x/(uL*.38)).yz;\n  slope+=texture(uRip,local+.5).yz*(1.-smoothstep(.42,.5,max(abs(local.x),abs(local.y))));\n  vec3 n=normalize(vec3(-slope.x,1.,-slope.y));\n  vec3 reflected=reflect(d,n), r=refract(d,n,1./IOR);\n  float depth=max(.12,floorDepth(x)*uShelf+wave);\n  float path=depth/max(.25,-r.y);\n  vec2 bed=x+r.xz*path;\n  bool dive=uCam.y<0.;\n  if(dive){path=max(.05,floorDepth(uCam.xz)*uShelf+uCam.y)/down;bed=uCam.xz+d.xz*path;}\n  float relief;\n  vec3 stone=bedColor(bed*uGrain,relief);\n  vec3 caustic=texture(uCaus,(bed-uCausShift)/uL,1.).rgb;\n  vec3 sun=DAYLIGHT*uPower*max(.04,uSun.y)*(1.-.78*uRain);\n  vec3 lit=stone*(.18*(1.-uNight)+sun*max(vec3(0.),mix(vec3(1.),caustic,uCaustic))/PI);\n  vec3 extinction=(SIG_A+SIG_S)*uDensity*mix(vec3(1.),vec3(2.,.82,.54),uTint);\n  vec3 haze=mix(vec3(.009,.145,.17),vec3(.006,.19,.32),uTint)*uScatter*(.06+uPower);\n  vec3 color=mix(haze,lit,exp(-extinction*(path+depth*.65)));\n  float f=.02+.98*pow(1.-clamp(dot(-d,n),0.,1.),5.);\n  float horizon=smoothstep(-.032,0.,d.y);\n  vec3 env=sky(normalize(mix(reflected,d,horizon)+vec3(0.,.0001,0.)));\n  float sparkle=pow(clamp(dot(reflected,uSun),0.,1.),950.);\n  if(!dive){\n    color=mix(color,env,min(1.,f*uMirror))+sparkle*sun*5.*uSpark;\n    color=mix(color,env,horizon);\n    color=weatherColor(color,d,h/down,horizon);\n  }else color=mix(color,mix(haze,env,.65),smoothstep(.62,.69,d.y));\n  o=vec4(color,1.);\n}\n";
+
   // src/shaders/index.ts
   function pass(fragment, name) {
     return [fullscreen_default, header_default + fragment, name];
@@ -2173,6 +2260,10 @@ const int HALF_GRID = GRID_SIZE / 2;
     "bare coast"
   );
   var compactWater = pass(surface_default + compact_default, "compact");
+  var lagoonWater = pass(
+    "#define OPEN_WATER\n" + surface_default + noise_default + weather_default + atmosphere_default + coast_default + bathymetry_default + seabed_default + lagoon_default,
+    "lagoon"
+  );
 
   // src/webgl/resources.ts
   function resourceScope(device) {
@@ -2884,6 +2975,42 @@ const int HALF_GRID = GRID_SIZE / 2;
   function bindActions(controls, signal, query) {
     const get = (id) => document.getElementById(id);
     const quality = get("quality"), scale = get("scale"), glare = get("glare"), monitor = get("monitor");
+    const shader = get("shader");
+    shader.value = query.has("safe") ? "safe" : query.has("full") ? "full" : query.has("lagoon") || !query.has("t") && /Windows NT/.test(navigator.userAgent) ? "lagoon" : "full";
+    function explain() {
+      get("optics").hidden = shader.value !== "lagoon";
+      get("shaderNote").textContent = shader.value === "full" ? "Shore & underwater life. May stall some drivers. Reload to undo." : "Open water only \xB7 shore and wildlife disabled.";
+    }
+    explain();
+    shader.addEventListener("change", explain, { signal });
+    const optics = Array.from(
+      document.querySelectorAll("#optics input")
+    );
+    for (const input of optics) {
+      paint(input);
+      input.addEventListener("input", () => paint(input), { signal });
+    }
+    const causMode = get("causMode");
+    causMode.value = query.get("caustics") ?? "auto";
+    for (const [id, values] of Object.entries({
+      crystal: [65, 125, 65, 55, 85, 120],
+      deepBlue: [150, 80, 140, 170, 140, 80],
+      resetOptics: []
+    })) {
+      get(id).addEventListener(
+        "click",
+        () => {
+          optics.forEach((input, i) => {
+            input.value = String(values[i] ?? input.defaultValue);
+            paint(input);
+          });
+        },
+        { signal }
+      );
+    }
+    get("applyShader").addEventListener("click", () => get("apply").click(), {
+      signal
+    });
     const notice = get("notice");
     quality.value = query.get("quality") ?? "auto";
     if (!quality.value) quality.value = "auto";
@@ -2902,6 +3029,9 @@ const int HALF_GRID = GRID_SIZE / 2;
     get("apply").addEventListener(
       "click",
       () => {
+        if (causMode.value === "eco" || causMode.value === "rgb")
+          query.set("caustics", causMode.value);
+        else query.delete("caustics");
         query.set("quality", quality.value);
         query.set("scale", String(scale.valueAsNumber / 100));
         if (glare.checked) query.delete("noglare");
@@ -3540,13 +3670,22 @@ ${details}` : "");
 
   // src/app/renderer.ts
   var DEPTH = 1.6;
-  function createWaterPass(device, scope, fullscreen, ocean, ripples, getCaustics, pebTex, initialShore, initialVegetation, compact) {
+  function createWaterPass(device, scope, fullscreen, ocean, ripples, getCaustics, pebTex, initialShore, initialVegetation, mode) {
     const { gl, bindT, target } = device;
     const { surfRT, L: L2 } = ocean;
     const cache = {};
     const failed = /* @__PURE__ */ new Set();
     function program(shore, vegetation) {
-      if (compact) return cache.water ?? (cache.water = scope.prog(...compactWater));
+      if (mode === "lagoon") {
+        try {
+          return cache.water ?? (cache.water = scope.prog(...lagoonWater));
+        } catch (error) {
+          if (gl.isContextLost()) throw error;
+          console.warn("Lagoon unavailable", error);
+          mode = "safe";
+        }
+      }
+      if (mode === "safe") return cache.water ?? (cache.water = scope.prog(...compactWater));
       if (shore > 0) {
         for (const key of ["coast", "sand"]) {
           if (key === "coast" && vegetation <= 0 || failed.has(key)) continue;
@@ -3567,7 +3706,7 @@ ${details}` : "");
       } catch (error) {
         if (gl.isContextLost()) throw error;
         console.warn("Using compact water", error);
-        compact = true;
+        mode = "safe";
         return cache.water = scope.prog(...compactWater);
       }
     }
@@ -3596,6 +3735,10 @@ ${details}` : "");
       return atlas;
     }
     program(initialShore, initialVegetation);
+    const optics = Array.from(
+      document.querySelectorAll("#optics input")
+    );
+    document.getElementById("activeShader").textContent = "Active: " + mode;
     function render(hdrRT, B, t, {
       SUNV: manual,
       density,
@@ -3631,6 +3774,9 @@ ${details}` : "");
       bindT(3, ripples.texture);
       bindT(4, ripples.field);
       const u = pMain.u;
+      if (mode === "lagoon")
+        for (const input of optics)
+          gl.uniform1f(u["u" + input.id], input.valueAsNumber / 100);
       gl.uniform1i(u.uField, 4);
       gl.uniform1i(u.uBed, beds.indexOf(seabed));
       gl.uniform1f(u.uEntry, burst);
@@ -3797,9 +3943,11 @@ ${details}` : "");
             if (next !== quality) {
               if (next === plan.scale) {
                 startup = null;
-                const full = createCaustics(device, ocean.L, DEPTH);
-                caustics.dispose();
-                caustics = full;
+                if (!eco && query.get("caustics") !== "rgb") {
+                  const full = createCaustics(device, ocean.L, DEPTH);
+                  caustics.dispose();
+                  caustics = full;
+                }
                 if (plan.glare) {
                   const post = createPost(
                     device,
@@ -3936,11 +4084,12 @@ ${details}` : "");
         const plan = qualityPlan(query, fixed, dpr);
         let startup = plan.adaptive ? new Startup() : null;
         const gate = own(frameGate(gl));
+        const eco = query.get("caustics") === "eco";
         let caustics = createCaustics(
           device,
           ocean.L,
           DEPTH,
-          !!startup || query.get("quality") === "low"
+          eco || query.get("caustics") !== "rgb" && (!!startup || query.get("quality") === "low")
         );
         own({ dispose: () => caustics.dispose() });
         const texture = scope.tex(1024, 1024, gl.SRGB8_ALPHA8, {
@@ -3948,9 +4097,7 @@ ${details}` : "");
           mip: true,
           aniso: 16
         });
-        const compact = query.has("safe") || !fixed && !query.has("full") && /Windows NT/.test(navigator.userAgent);
-        if (compact)
-          document.getElementById("notice").textContent = "Compatibility mode \xB7 open water only";
+        const mode = document.getElementById("shader").value;
         const water = createWaterPass(
           device,
           scope,
@@ -3961,7 +4108,7 @@ ${details}` : "");
           texture,
           ui.state.shore,
           ui.state.vegetation,
-          compact
+          mode
         );
         let pipeline = createPost(
           device,

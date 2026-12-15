@@ -381,3 +381,21 @@ body.idle canvas {
 #camera .pair {
   margin-bottom: 12px;
 }
+#display small {
+  display: block;
+  line-height: 1.45;
+  margin: 5px 2px 10px;
+  color: #c7dfdf;
+}
+#display #activeShader {
+  color: #93efda;
+  font-weight: 600;
+}
+#display #applyShader,
+#display #resetOptics,
+#optics .pair {
+  margin-bottom: 14px;
+}
+#display #applyShader {
+  background: #58c6b336;
+}

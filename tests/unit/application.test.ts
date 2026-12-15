@@ -336,8 +336,54 @@ it("avoids both heavy shaders on Windows even with a saved shore", () => {
   image.dispatchEvent(new Event("load"));
   tick(0);
   const sources = gl.shaderSource.mock.calls.map(([, s]) => s).join("");
-  expect(sources).toContain("Compatibility path");
+  expect(sources).toContain("Lagoon optics");
   expect(sources).not.toContain("vegetationView");
   expect(app.state.shore).toBe(0.9);
+  app.dispose();
+});
+it("switches from safe to Lagoon, changes optics live and overrides caustics", () => {
+  const { gl, context } = mock();
+  canvas.getContext = context;
+  gl.getActiveUniform.mockReturnValue({ name: "uMirror" });
+  const app = start(canvas, "bed", new URLSearchParams("safe&quality=low"));
+  const get = (id: string) => document.getElementById(id) as HTMLInputElement;
+  get("shader").value = "lagoon";
+  get("shader").dispatchEvent(new Event("change"));
+  get("causMode").value = "rgb";
+  get("applyShader").click();
+  image.dispatchEvent(new Event("load"));
+  tick(1);
+  expect(gl.drawElementsInstanced).toHaveBeenCalledTimes(3);
+  expect(get("activeShader").textContent).toContain("lagoon");
+  const count = gl.createProgram.mock.calls.length;
+  get("Mirror").value = "180";
+  get("Mirror").dispatchEvent(new Event("input"));
+  tick(2);
+  expect(gl.uniform1f).toHaveBeenCalledWith(42, 1.8);
+  get("crystal").click();
+  expect(get("Mirror").value).toBe("65");
+  get("resetOptics").click();
+  expect(get("Mirror").value).toBe("110");
+  expect(gl.createProgram.mock.calls.length).toBe(count);
+  app.dispose();
+});
+it.each(["lagoon", "full"])("recovers from %s shader failure", (mode) => {
+  const { gl, context } = mock();
+  canvas.getContext = context;
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  let fail = false;
+  gl.shaderSource.mockImplementation((_, s: string) => {
+    if (s.includes("Lagoon optics") || s.includes("vegetationView"))
+      fail = true;
+  });
+  gl.getShaderParameter.mockImplementation(() => {
+    const valid = !fail;
+    fail = false;
+    return valid;
+  });
+  const app = start(canvas, "bed", new URLSearchParams(mode + "&shore=0"));
+  expect(document.getElementById("activeShader")!.textContent).toContain(
+    "safe",
+  );
   app.dispose();
 });

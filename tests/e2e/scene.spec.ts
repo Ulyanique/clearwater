@@ -383,3 +383,24 @@ for (const [name, params] of [
       timeout: 30000,
     });
   });
+test("reference: Lagoon optics", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 400 });
+  await page.goto(url + "?lagoon&t=5&frames=1&noglare");
+  await page.waitForFunction("window.__frames===1");
+  await expect(page.locator("#activeShader")).toHaveText("Active: lagoon");
+  await expect(page.locator("canvas")).toHaveScreenshot("lagoon-optics.png", {
+    maxDiffPixels: 50,
+    timeout: 30000,
+  });
+});
+test("switches Safe to Lagoon optics live", async ({ page }) => {
+  await page.goto(url + "?safe&quality=low");
+  await page.locator("summary").click();
+  await page.getByRole("button", { name: "Display" }).click();
+  await page.locator("#shader").selectOption("lagoon");
+  await page.locator("#applyShader").click();
+  await expect(page.locator("#activeShader")).toHaveText("Active: lagoon");
+  await page.locator("#deepBlue").click();
+  await expect(page.locator("#Shelf")).toHaveValue("170");
+  await expect(page.locator("#err")).toBeEmpty();
+});

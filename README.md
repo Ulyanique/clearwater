@@ -164,4 +164,4 @@ With **Scene → Water → Shore proximity** above zero, **Coastal vegetation** 
 
 ### Compatibility startup
 
-Live Windows sessions default to compact open water to bypass expensive driver compilation. `?safe` forces this path elsewhere. `?full` opts back into the full scene (may stall affected drivers). Fixed-time references still use full shaders unless `safe` is present. Shore and foliage settings are retained but not drawn in compatibility mode.
+Live Windows sessions now default to Lagoon (`?lagoon`), with detailed seabeds, weather, reflection and refraction but no shoreline traversal or underwater life. `?safe` starts the minimal shader. `?full` forces the complete scene and may stall some drivers. Display → Water shader → Switch shader changes the current session only. Reload restores the URL mode. Lagoon optics update live and are independent of scene JSON. `?caustics=eco` and `?caustics=rgb` override the quality profile.
