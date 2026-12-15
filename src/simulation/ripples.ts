@@ -35,6 +35,7 @@ export function createRipples(
       from: number[] | null = null,
       coast?: {
         bed: number;
+        shore: number;
         boulders: number;
         surface: WebGLTexture;
         length: number;
@@ -52,6 +53,7 @@ export function createRipples(
       gl.uniform1i(pRipple.u.uSrc, 0);
       target(rip[1 - ripIdx]);
       bindT(0, rip[ripIdx].t);
+      gl.uniform1f(pRipple.u.uShore, coast?.shore ?? 0);
       gl.uniform1f(pRipple.u.uBoulders, rocks);
       gl.uniform1i(pRipple.u.uBed, coast?.bed ?? 0);
       gl.uniform2fv(pRipple.u.uCenter, center);

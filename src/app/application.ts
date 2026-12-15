@@ -155,6 +155,7 @@ export function start(
         ripples,
         caustics,
         texture,
+        ui.state.shore,
       );
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const plan = qualityPlan(query, fixed, dpr);
@@ -286,12 +287,24 @@ export function start(
           });
           ripples.step(basis, drop, weather.rain, from, {
             bed: beds.indexOf(state.seabed),
+            shore: state.shore,
             boulders: state.boulders,
             surface: ocean.surfRT.t,
             length: ocean.L,
           });
           tap = undefined;
-          water(hdr, basis, t, state, sky, weather, quality, fov, burst);
+          water(
+            hdr,
+            basis,
+            t,
+            state,
+            sky,
+            weather,
+            quality,
+            fov,
+            burst,
+            options.time ?? waveTime,
+          );
           pipeline.post(
             t,
             state.exposure,

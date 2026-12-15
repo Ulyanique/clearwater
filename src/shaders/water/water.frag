@@ -30,6 +30,7 @@ void main(){
       vec2 ruv = (xz - uRipCenter)/uRipSize + 0.5;
       R = texture(uRip, ruv);
       hsum = A.x + WB*SC*B.x + R.x;
+      if(uShore>0.)hsum+=breaker(xz).x;
       t = max(.0001,(hsum - eye.y) / wd.y);
     }
     P = eye + wd*t;
@@ -39,6 +40,7 @@ void main(){
     const mat2 M2 = mat2(0.28, 0.96, -0.96, 0.28);
     vec4 Cm = texture(uSurf, (M2*P.xz)/(uL*0.13) + 0.71);
     slope += 0.13*exp(-t*0.18)*(transpose(M2)*Cm.yz);
+    if(uShore>0.)slope+=breaker(P.xz).yz;
     float var = max(A.w - dot(A.yz,A.yz), 0.0) + WB*WB*max(B.w - dot(B.yz,B.yz), 0.0);
     vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
     dist = t;
@@ -52,6 +54,10 @@ void main(){
     vec3 rr = reflect(wd, n); rr.y = abs(rr.y);
     refl = sky(rr) * 1.25;
 
+    if(uShore>0. && rr.y<.63){
+      float beachT=landHit(P,rr,72.,20);
+      if(beachT>0.)refl=landColor(P+rr*beachT,rr,beachT,SUN);
+    }
     if(uBoulders>0.0 && t<24.0){
       float reflectedDistance=16.;vec3 reflectedN;
       if(traceStones(P,rr,reflectedDistance,reflectedN)>=0)
@@ -86,7 +92,12 @@ void main(){
   s = max(s, 0.0);
   if(submerged){
     if(tr.y>=-.002)s=32.;
-    s=min(s,32.);FP=P+tr*s;
+    s=min(s,32.);
+    if(uShore>0.){
+      float bank=bankHit(P,tr,min(32.,s+1.));
+      if(bank>0.)s=bank;
+    }
+    FP=P+tr*s;
   }
 
   int stone=-1;vec3 rockN=vec3(0.,1.,0.);
@@ -107,6 +118,7 @@ void main(){
   float Ts = 1.0 - fresnel(uSun.y, IOR);
   float depthHere = max(P.y - FP.y, 0.0);
   if(submerged)depthHere=max(0.,-FP.y);
+  if(uShore>0.)alb=mix(alb,beachSand(FP.xz),smoothstep(-2.4,-.35,shoreDistance(FP.xz)));
   float contact=0.,visibility=1.;
   if(nearby){
     contact=stoneContact(FP,stone,-sunT,depthHere/(-sunT.y),visibility);
@@ -167,7 +179,7 @@ void main(){
     vec3 hazeLight=mix(vec3(.012,.21,.25),vec3(.002,.012,.024),uNight)*(1.-.48*uRain);
     vec3 view=mix(under,hazeLight,1.-exp(-s*.085*uDensity));
     if(toSurface>0.){
-      view=waterWindow(view,rd,ceilingNormal,SUN);
+      view=waterWindow(view,rd,ceilingNormal,SUN,P);
       vec3 transmittance=exp(-SIG_T*toSurface);
       view=mix(hazeLight,view,transmittance);
       if(uRays>0.)view+=shafts(eye,rd,toSurface,sunT,SIG_T)*SUN*Ts*(1.-uNight);
@@ -184,6 +196,10 @@ void main(){
     float flecks=vnoise(drift*82.)*.6+vnoise(drift*24.)*.4;
     float cover=smoothstep(.22,.72,foam*(.35+flecks));
     col=mix(col,vec3(.83,.92,.89)*(skyIrr+SUN*nl)/PI,cover*.88);
+  }
+  if(uShore>0.){
+    float foam=washFoam(P.xz,P.y+floorDepth(P.xz));
+    col=mix(col,vec3(.83,.93,.92)*(skyIrr+SUN*nl)/PI,foam*.93);
   }
   if(uLeaves>0.0 && dist<7.0) col=floatLeaves(col,P.xz,slope,dist,SUN,skyIrr);
 
@@ -214,6 +230,13 @@ void main(){
     if(traceStones(eye,rd,limit,airN)>=0){
       col=exposedStone(eye+rd*limit,airN,-rd,SUN);
       dist=limit;hz=0.;
+    }
+  }
+  if(uShore>0.){
+    float landT=landHit(eye,rd,rd.y>=0.?100.:min(100.,dist),44);
+    if(landT>0.){
+      col=landColor(eye+rd*landT,rd,landT,SUN);
+      dist=landT;hz=0.;
     }
   }
   if(uRain+uFog+uFlash>0.0) col=weatherColor(col,rd,dist,hz);

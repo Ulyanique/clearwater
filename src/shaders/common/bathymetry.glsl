@@ -21,5 +21,7 @@ float floorDepth(vec2 xz){
   // shelving bottom: shallow near the shore behind the viewer, deeper toward open water
   float shelf = 0.95 + 0.17*clamp(-xz.y + 1.5, 0.0, 14.0);
   shelf += bedRelief(xz);
-  return shelf + 0.30*(vnoise(xz*0.22)-0.5) + 0.10*(vnoise(xz*0.9+7.0)-0.5);
+  float depth=shelf + 0.30*(vnoise(xz*0.22)-0.5) + 0.10*(vnoise(xz*0.9+7.0)-0.5);
+  if(uShore>0.)depth=mix(depth,-landHeight(xz),smoothstep(-5.,-1.6,shoreDistance(xz)));
+  return depth;
 }

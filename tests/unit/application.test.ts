@@ -221,3 +221,20 @@ it("connects shift-drag samples across frames without repeating stationary impul
   expect(gl.uniform4f.mock.calls.at(-1)?.[4]).toBe(0);
   app.dispose();
 });
+it("compiles coastal rendering once on demand and reuses both variants", () => {
+  const { context, gl } = mock();
+  canvas.getContext = context;
+  const app = start(canvas, "bed", new URLSearchParams("noglare&t=2&frames=5"));
+  image.dispatchEvent(new Event("load"));
+  tick(1);
+  const total = gl.createProgram.mock.calls.length;
+  const shore = document.querySelector<HTMLInputElement>("#shore")!;
+  for (const [i, n] of [80, 100, 0, 70].entries()) {
+    shore.valueAsNumber = n;
+    shore.dispatchEvent(new Event("input", { bubbles: true }));
+    tick(i + 2);
+    expect(gl.createProgram.mock.calls.length).toBe(total + 1);
+  }
+  app.dispose();
+  expect(gl.deleteProgram.mock.calls.length).toBe(total + 1);
+});

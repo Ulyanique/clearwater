@@ -2,7 +2,7 @@ uniform float uEntry;
 // Keep the virtual lens clear of the bottom and emergent stone surfaces.
 vec3 lensPosition(){
   vec3 eye=uCam;
-  if(eye.y<.4){
+  if(eye.y<.4||uShore>0.){
     float path=1.+floorDepth(eye.xz);vec3 normal;
     if(uBoulders>0.)traceStones(vec3(eye.x,1.,eye.z),vec3(0.,-1.,0.),path,normal);
     eye.y=max(eye.y,1.-path+.065);
@@ -14,6 +14,7 @@ vec3 interfaceSample(vec2 p){
   vec3 a=textureLod(uSurf,p/uL,0.).xyz;
   vec3 b=textureLod(uSurf,m*p/(uL*.41)+.37,0.).xyz;
   vec3 r=textureLod(uRip,(p-uRipCenter)/uRipSize+.5,0.).xyz;
+  if(uShore>0.)a+=breaker(p);
   return a+vec3(.041*b.x,.1*transpose(m)*b.yz)+r;
 }
 // Below water, the first interface is either the ceiling or a solid.
@@ -28,6 +29,7 @@ float ceilingHit(vec3 eye,vec3 rd,out vec3 normal){
     surface=interfaceSample(eye.xz+t*rd.xz);
     t=clamp((surface.x-eye.y)/rd.y,.001,32.);
   }
+  if(uShore>0. && bankHit(eye,rd,t)>0.)return 0.;
   if(uBoulders>0.){
     float limit=t;vec3 hitN;
     if(traceStones(eye,rd,limit,hitN)>=0)return 0.;
@@ -35,11 +37,15 @@ float ceilingHit(vec3 eye,vec3 rd,out vec3 normal){
   normal=normalize(vec3(surface.y,-1.,surface.z));
   return t;
 }
-vec3 waterWindow(vec3 reflected,vec3 dir,vec3 normal,vec3 sun){
+vec3 waterWindow(vec3 reflected,vec3 dir,vec3 normal,vec3 sun,vec3 origin){
   float F=fresnel(-dot(dir,normal),1./IOR);
   if(F>=1.)return reflected;
   vec3 air=refract(dir,normal,IOR);
   vec3 light=sky(air)+(1.-uMoon)*sun*18.*smoothstep(.99996,.999985,dot(air,uSun));
+  if(uShore>0.){
+    float land=landHit(origin,air,80.,24);
+    if(land>0.)light=landColor(origin+air*land,air,land,sun);
+  }
   return mix(light,reflected,F);
 }
 // Near-lens air released on entry. Each rising ring fades independently.

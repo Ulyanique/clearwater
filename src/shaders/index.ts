@@ -1,3 +1,5 @@
+import coast from "./common/coast.glsl?raw";
+import beach from "./water/beach.glsl?raw";
 import noise from "./common/noise.glsl?raw";
 import bathymetry from "./common/bathymetry.glsl?raw";
 import shoal from "./common/shoal.glsl?raw";
@@ -37,25 +39,27 @@ function pass(fragment: string, name: string) {
   return [fullscreen, header + fragment, name] as const;
 }
 const grid = `const int GRID_SIZE = ${N};\nconst int HALF_GRID = GRID_SIZE / 2;\n`;
+const waterSource =
+  surface +
+  noise +
+  weather +
+  leaves +
+  atmosphere +
+  sampling +
+  coast +
+  bathymetry +
+  beach +
+  seabed +
+  fresnel +
+  underwater +
+  grass +
+  shoal +
+  boulders +
+  dive +
+  water;
 export const shaders = {
-  water: pass(
-    surface +
-      noise +
-      weather +
-      leaves +
-      atmosphere +
-      sampling +
-      bathymetry +
-      seabed +
-      fresnel +
-      underwater +
-      grass +
-      shoal +
-      boulders +
-      dive +
-      water,
-    "water",
-  ),
+  water: pass("#define OPEN_WATER\n" + waterSource, "water"),
+  coast: pass(waterSource, "coast"),
   bright: pass(bright, "bright"),
   streak: pass(streak, "streak"),
   blur: pass(blur, "blur"),
@@ -69,7 +73,7 @@ export const shaders = {
   spectrum: pass(grid + spectrum, "spectrum"),
   fft: pass(grid + fft, "fft"),
   resolve: pass(resolve, "resolve"),
-  ripple: pass(noise + bathymetry + shoal + ripple, "ripple"),
+  ripple: pass(noise + coast + bathymetry + shoal + ripple, "ripple"),
   rippleNormals: pass(rippleNormals, "rippleNormals"),
   caustics: [causticsVertex, causticsFragment, "caustics"] as const,
 };

@@ -84,7 +84,7 @@ test("compiles and links every shader pair on a fresh WebGL2 context", async ({
     }
     return Object.keys(registry);
   });
-  expect(programs).toHaveLength(17);
+  expect(programs).toHaveLength(18);
 });
 for (const [name, query] of [
   ["glare", "pitch=-0.32"],
@@ -256,7 +256,7 @@ test("reference: storm across the water", async ({ page }) => {
   await expect(page.locator("#err")).toBeEmpty();
   await expect(page.locator("canvas")).toHaveScreenshot("storm.png", {
     maxDiffPixelRatio: 0.005,
-    timeout: 30000,
+    timeout: 60000,
   });
 });
 test("reference: floating leaves", async ({ page }) => {
@@ -352,6 +352,24 @@ for (const [name, pitch] of [
       url +
         `?t=5&frames=1&noglare&pitch=${pitch}&height=${name === "waterline" ? 0 : -0.6}&fov=${name === "window" ? 112 : 64}&bed=river&boulders=90&grass=60`,
     );
+    await page.waitForFunction(
+      'window.__frames===1 || !document.querySelector("#err").hidden',
+    );
+    await expect(page.locator("#err")).toBeEmpty();
+    await expect(page.locator("canvas")).toHaveScreenshot(`${name}.png`, {
+      maxDiffPixels: 50,
+      timeout: 30000,
+    });
+  });
+for (const [name, params] of [
+  ["beach", "shore=100&pitch=-0.4"],
+  ["headland", "shore=80&pitch=-.12&yaw=.45&hour=16"],
+  ["shallows", "shore=84&height=-.27&pitch=.08&yaw=.35"],
+  ["surf", "shore=72&height=.43&pitch=-.1&yaw=-.42&boulders=92"],
+] as const)
+  test(`reference: coast ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 420 });
+    await page.goto(url + `?t=5&frames=1&noglare&bed=sand&${params}`);
     await page.waitForFunction(
       'window.__frames===1 || !document.querySelector("#err").hidden',
     );

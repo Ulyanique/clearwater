@@ -20,10 +20,20 @@ export function createWaterPass(
   ripples: ReturnType<typeof createRipples>,
   caustics: ReturnType<typeof createCaustics>,
   pebTex: WebGLTexture,
+  initialShore: number,
 ) {
   const { gl, bindT, target } = device;
   const { surfRT, L } = ocean;
-  const pMain = scope.prog(...shaders.water);
+  // Specialize away terrain searches for open water. Compile the alternate
+  // program only if the user crosses the shoreline toggle during this session.
+  const cache: Partial<
+    Record<"water" | "coast", ReturnType<typeof scope.prog>>
+  > = {};
+  function program(shore: number) {
+    const key = shore > 0 ? "coast" : "water";
+    return (cache[key] ??= scope.prog(...shaders[key]));
+  }
+  program(initialShore);
   return function render(
     hdrRT: ReturnType<Device["rt"]>,
     B: ReturnType<typeof cameraBasis>,
@@ -37,6 +47,8 @@ export function createWaterPass(
       clouds,
       leaves,
       boulders,
+      shore,
+      waves,
       grass,
       bubbles,
       particles,
@@ -47,7 +59,9 @@ export function createWaterPass(
     quality: number,
     fov: number,
     burst: number,
+    waveClock: number,
   ) {
+    const pMain = program(shore);
     const SUNV = sky?.SUNV ?? manual;
     const { w: W, h: H } = hdrRT;
     device.profiler?.pass("Caustics");
@@ -75,6 +89,11 @@ export function createWaterPass(
     gl.uniform1f(u.uRays, rays);
     gl.uniform1i(u.uLayers, quality < 0.65 ? 2 : quality < 0.85 ? 4 : 6);
     gl.uniform1f(u.uGrass, grass);
+    if (shore > 0) {
+      gl.uniform1f(u.uShore, shore);
+      gl.uniform1f(u.uWaveHeight, waves);
+      gl.uniform1f(u.uWaveClock, waveClock);
+    }
     gl.uniform1f(u.uBoulders, boulders);
     gl.uniform1f(u.uLeaves, leaves);
     gl.uniform2f(u.uWind, weather.vx, weather.vz);

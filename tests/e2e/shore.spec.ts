@@ -115,8 +115,17 @@ test("GPU shoal: no flux through rock, slower shallow waves and fading foam", as
     gl.uniform4f(uniform("uDrop"), 0.5, 0.5, 0.04, 0.07);
     gl.uniform2f(uniform("uFrom"), 0.5, 0.5);
     const dry = step(mask);
+    gl.uniform1f(uniform("uBoulders"), 0);
+    gl.uniform1f(uniform("uShore"), 1);
+    gl.uniform2f(uniform("uCenter"), 1.5, -2);
+    const beach = step(empty);
+    gl.uniform2f(uniform("uCenter"), 0, 0);
+    const sea = step(empty);
     return {
       error: gl.getError(),
+      beach: beach[center + 2],
+      sea: sea[center + 2],
+      dryBeach: beach[center],
       depth: mask[center + 2],
       dry: dry[center],
       wallVelocity: reflected[edge + 1],
@@ -127,6 +136,9 @@ test("GPU shoal: no flux through rock, slower shallow waves and fading foam", as
       decay: faded[edge + 3],
     };
   });
+  expect(result.beach).toBeLessThan(0);
+  expect(result.sea).toBeGreaterThan(0);
+  expect(result.dryBeach).toBe(0);
   expect(result.error).toBe(0);
   expect(result.depth).toBeLessThan(0);
   expect(result.dry).toBe(0);

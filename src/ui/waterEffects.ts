@@ -1,5 +1,6 @@
 import { paint } from "./range";
 const defaults = {
+  shore: 0,
   boulders: 0,
   grass: 0,
   leaves: 0,

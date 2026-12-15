@@ -30,6 +30,7 @@ function blend(a: State, b: State, k: number) {
     "bloom",
     "clouds",
     "leaves",
+    "shore",
     "boulders",
     "grass",
     "particles",

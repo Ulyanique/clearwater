@@ -149,3 +149,9 @@ The two existing ping-pong textures store height, velocity, depth and foam. With
 **Scene → Camera → Dive** descends to −0.62 m; **Look up** widens the vertical FOV to 112° and points toward Snell’s window. **Classic** restores the normal view and 64° lens. Hold **Q** to descend or **E** to ascend, or move **Camera height** between −1.5 and 4 metres. The height is relative to mean water level; the rendered lens is kept above the local bed and rocks. Try `?height=-0.6&pitch=1.55&fov=112&bed=river` or `?height=0&pitch=0&boulders=100`.
 
 A finite near plane samples the wave height across the lens during entry. Underwater, the shader traces the bed directly or follows one internal reflection at the moving ceiling. Fresnel transmission reveals the sky inside the critical angle. Entry bubbles and the optional audio low-pass use the nominal camera height, not a GPU readback; passing wave crests do not repeatedly trigger bursts. Sound remains opt-in.
+
+### Coast and surf
+
+In **Scene → Water**, increase **Shore proximity** to bring a curved beach into view ahead and to the right. Zero keeps the original open water. Try `?shore=100&bed=sand&pitch=-0.4` for the wash line, `?shore=72&height=.43&pitch=-.1&yaw=-.42&boulders=92` for a view along the rocky coast, or `?shore=84&height=-.27&pitch=.08&yaw=.35` from below. The setting is stored with the scene; old saves default to zero.
+
+The beach slope blends into the selected seabed. The camera, local ripple grid, underwater rays, direct view and reflections share the terrain profile. An animated nearshore swell and foam follow Wave height and Wave speed. Darker damp sand, rock and scrub break up the slope inland. This is a procedural approximation: the ripple solver uses the mean shoreline, not a moving wet/dry fluid boundary or sediment transport.
