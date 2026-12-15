@@ -105,3 +105,12 @@ it.each(["missing", "blocked"])("recovers from %s audio", async (reason) => {
     "unavailable",
   );
 });
+it("muffles the entire mix below the surface and restores it on ascent", () => {
+  button.click();
+  const cutoff =
+    ctx.createBiquadFilter.mock.results[0].value.frequency.setTargetAtTime;
+  sound.frame({ ...frame, immersion: 1 });
+  expect(cutoff).toHaveBeenLastCalledWith(800, 0, 0.08);
+  sound.frame(frame);
+  expect(cutoff).toHaveBeenLastCalledWith(20000, 0, 0.08);
+});

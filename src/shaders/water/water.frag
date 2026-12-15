@@ -6,65 +6,88 @@ void main(){
   SUN *= 1.0-0.80*uRain;
   vec2 ndc = vUv*2.0-1.0;
   vec3 rd = normalize(uF + ndc.x*uAspect*uTanF*uR + ndc.y*uTanF*uU);
+  vec3 eye=lensPosition();
+  // A finite near plane lets a single wave cut across the lens.
+  if(abs(eye.y)<.18)eye+=rd*.065*(1.-smoothstep(.08,.18,abs(eye.y)));
+  float waterline=eye.y<.4?interfaceSample(eye.xz).x:0.;
+  bool submerged=eye.y<waterline;
   vec3 wd = rd; wd.y = min(wd.y, -0.0015); wd = normalize(wd);
 
-  // ---- surface intersection (height field, fixed-point) ----
-  float t = -uCam.y / wd.y;
-  vec2 xz; vec4 A; vec4 B; vec4 R;
-  const mat2 M = mat2(0.8, -0.6, 0.6, 0.8);
-  const float SC = 0.41, WB = 0.10;
-  float hsum = 0.0;
-  for (int i=0;i<3;i++){
-    xz = uCam.xz + wd.xz*t;
-    A = texture(uSurf, xz/uL);
-    B = texture(uSurf, (M*xz)/(uL*SC) + 0.37);
-    vec2 ruv = (xz - uRipCenter)/uRipSize + 0.5;
-    R = texture(uRip, ruv);
-    hsum = A.x + WB*SC*B.x + R.x;
-    t = (hsum - uCam.y) / wd.y;
+  vec3 P,tr,refl,spec;
+  vec2 slope;
+  float dist,F,nl;
+  if(!submerged){
+    // ---- surface intersection (height field, fixed-point) ----
+    float t = (waterline-eye.y) / wd.y;
+    vec2 xz; vec4 A; vec4 B; vec4 R;
+    const mat2 M = mat2(0.8, -0.6, 0.6, 0.8);
+    const float SC = 0.41, WB = 0.10;
+    float hsum = 0.0;
+    for (int i=0;i<3;i++){
+      xz = eye.xz + wd.xz*t;
+      A = texture(uSurf, xz/uL);
+      B = texture(uSurf, (M*xz)/(uL*SC) + 0.37);
+      vec2 ruv = (xz - uRipCenter)/uRipSize + 0.5;
+      R = texture(uRip, ruv);
+      hsum = A.x + WB*SC*B.x + R.x;
+      t = max(.0001,(hsum - eye.y) / wd.y);
+    }
+    P = eye + wd*t;
+    A = texBS(uSurf, P.xz/uL);
+    B = texBS(uSurf, (M*P.xz)/(uL*SC) + 0.37);
+    slope = A.yz + WB*(transpose(M)*B.yz) + R.yz;
+    const mat2 M2 = mat2(0.28, 0.96, -0.96, 0.28);
+    vec4 Cm = texture(uSurf, (M2*P.xz)/(uL*0.13) + 0.71);
+    slope += 0.13*exp(-t*0.18)*(transpose(M2)*Cm.yz);
+    float var = max(A.w - dot(A.yz,A.yz), 0.0) + WB*WB*max(B.w - dot(B.yz,B.yz), 0.0);
+    vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+    dist = t;
+
+    vec3 v = -wd;
+    float nv = dot(n, v);
+    if (nv < 0.02) { n = normalize(n + v*(0.02-nv)); nv = dot(n,v); }
+    F = fresnel(nv, IOR);
+
+    // ---- reflection ----
+    vec3 rr = reflect(wd, n); rr.y = abs(rr.y);
+    refl = sky(rr) * 1.25;
+
+    if(uBoulders>0.0 && t<24.0){
+      float reflectedDistance=16.;vec3 reflectedN;
+      if(traceStones(P,rr,reflectedDistance,reflectedN)>=0)
+        refl=exposedStone(P+rr*reflectedDistance,reflectedN,-rr,SUN);
+    }
+
+    // sun glints: GGX with slope-variance widening (LEAN-style)
+    float a2 = 0.00012 + 1.2*var;
+    vec3 h = normalize(v + uSun);
+    float nh = max(dot(n,h),0.0); nl = max(dot(n,uSun),0.0);
+    float c2 = max(nh*nh, 1e-4); float tan2 = (1.0-c2)/c2;
+    float D = exp(-tan2/a2)/(PI*a2*c2*c2);             // Beckmann: no long GGX tail, crisp glints
+    float Vis = 0.5/(nl*sqrt(nv*nv*(1.0-a2)+a2) + nv*sqrt(nl*nl*(1.0-a2)+a2) + 1e-5);
+    float Fh = fresnel(max(dot(h,v),0.0), IOR);
+    spec = SUN * min(D*Vis*Fh*nl, 12000.0);
+
+    // ---- refraction / underwater ----
+    tr = refract(wd, n, 1.0/IOR);
   }
-  vec3 P = uCam + wd*t;
-  A = texBS(uSurf, P.xz/uL);
-  B = texBS(uSurf, (M*P.xz)/(uL*SC) + 0.37);
-  vec2 slope = A.yz + WB*(transpose(M)*B.yz) + R.yz;
-  const mat2 M2 = mat2(0.28, 0.96, -0.96, 0.28);
-  vec4 Cm = texture(uSurf, (M2*P.xz)/(uL*0.13) + 0.71);
-  slope += 0.13*exp(-t*0.18)*(transpose(M2)*Cm.yz);
-  float var = max(A.w - dot(A.yz,A.yz), 0.0) + WB*WB*max(B.w - dot(B.yz,B.yz), 0.0);
-  vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
-  float dist = t;
-
-  vec3 v = -wd;
-  float nv = dot(n, v);
-  if (nv < 0.02) { n = normalize(n + v*(0.02-nv)); nv = dot(n,v); }
-  float F = fresnel(nv, IOR);
-
-  // ---- reflection ----
-  vec3 rr = reflect(wd, n); rr.y = abs(rr.y);
-  vec3 refl = sky(rr) * 1.25;
-
-  if(uBoulders>0.0 && t<24.0){
-    float reflectedDistance=16.;vec3 reflectedN;
-    if(traceStones(P,rr,reflectedDistance,reflectedN)>=0)
-      refl=exposedStone(P+rr*reflectedDistance,reflectedN,-rr,SUN);
+  vec3 ceilingNormal=vec3(0.,-1.,0.);
+  float toSurface=0.;
+  if(submerged){
+    toSurface=ceilingHit(eye,rd,ceilingNormal);
+    P=eye+rd*toSurface;
+    tr=toSurface>0.?reflect(rd,ceilingNormal):rd;
+    dist=toSurface;
   }
-
-  // sun glints: GGX with slope-variance widening (LEAN-style)
-  float a2 = 0.00012 + 1.2*var;
-  vec3 h = normalize(v + uSun);
-  float nh = max(dot(n,h),0.0), nl = max(dot(n,uSun),0.0);
-  float c2 = max(nh*nh, 1e-4); float tan2 = (1.0-c2)/c2;
-  float D = exp(-tan2/a2)/(PI*a2*c2*c2);             // Beckmann: no long GGX tail, crisp glints
-  float Vis = 0.5/(nl*sqrt(nv*nv*(1.0-a2)+a2) + nv*sqrt(nl*nl*(1.0-a2)+a2) + 1e-5);
-  float Fh = fresnel(max(dot(h,v),0.0), IOR);
-  vec3 spec = SUN * min(D*Vis*Fh*nl, 12000.0);
-
-  // ---- refraction / underwater ----
-  vec3 tr = refract(wd, n, 1.0/IOR);
   float fy = -floorDepth(P.xz);
-  float s = (fy - P.y)/tr.y; vec3 FP = P + tr*s;
-  for (int i=0;i<2;i++){ fy = -floorDepth(FP.xz); s = (fy - P.y)/tr.y; FP = P + tr*s; }
+  float vertical=min(tr.y,-.001);
+  float s = (fy - P.y)/vertical; vec3 FP = P + tr*s;
+  for (int i=0;i<2;i++){ fy = -floorDepth(FP.xz); s = (fy - P.y)/vertical; FP = P + tr*s; }
   s = max(s, 0.0);
+  if(submerged){
+    if(tr.y>=-.002)s=32.;
+    s=min(s,32.);FP=P+tr*s;
+  }
 
   int stone=-1;vec3 rockN=vec3(0.,1.,0.);
   bool nearby=uBoulders>0.0 && length(P.xz-vec2(0.,-3.))<10.;
@@ -83,6 +106,7 @@ void main(){
   vec3 sunT = refract(-uSun, vec3(0,1,0), 1.0/IOR);
   float Ts = 1.0 - fresnel(uSun.y, IOR);
   float depthHere = max(P.y - FP.y, 0.0);
+  if(submerged)depthHere=max(0.,-FP.y);
   float contact=0.,visibility=1.;
   if(nearby){
     contact=stoneContact(FP,stone,-sunT,depthHere/(-sunT.y),visibility);
@@ -139,6 +163,18 @@ void main(){
   if(uRays>0.0 && uNight<1.0) under+=shafts(P,tr,s,sunT,SIG_T)*SUN*Ts*(1.0-uNight);
   if(uBubbles>0.0) under=bubbles(under,P,tr,s,SIG_T,SUN*Ts+skyIrr);
 
+  if(submerged){
+    vec3 hazeLight=mix(vec3(.012,.21,.25),vec3(.002,.012,.024),uNight)*(1.-.48*uRain);
+    vec3 view=mix(under,hazeLight,1.-exp(-s*.085*uDensity));
+    if(toSurface>0.){
+      view=waterWindow(view,rd,ceilingNormal,SUN);
+      vec3 transmittance=exp(-SIG_T*toSurface);
+      view=mix(hazeLight,view,transmittance);
+      if(uRays>0.)view+=shafts(eye,rd,toSurface,sunT,SIG_T)*SUN*Ts*(1.-uNight);
+    }
+    if(uEntry>0.)view=entryBubbles(view,skyIrr+SUN*.18);
+    o=vec4(max(view,0.),1.);return;
+  }
   vec3 col = F*refl + (1.0-F)*under + spec;
 
   if(nearby){
@@ -153,8 +189,8 @@ void main(){
 
   if(uBoulders>0.0 && rd.y<0.){
     vec3 airN;float airDistance=dist;
-    if(traceStones(uCam,rd,airDistance,airN)>=0){
-      col=exposedStone(uCam+rd*airDistance,airN,-rd,SUN);
+    if(traceStones(eye,rd,airDistance,airN)>=0){
+      col=exposedStone(eye+rd*airDistance,airN,-rd,SUN);
       dist=airDistance;
     }
   }
@@ -172,6 +208,14 @@ void main(){
   float hz = smoothstep(-0.0005, 0.0015, rd.y);
   col = mix(col, skyc, hz);
 
+  // From a low lens the tops of the outcrop can occlude the sky too.
+  if(uBoulders>0. && eye.y<.4 && rd.y>=0.){
+    float limit=32.;vec3 airN;
+    if(traceStones(eye,rd,limit,airN)>=0){
+      col=exposedStone(eye+rd*limit,airN,-rd,SUN);
+      dist=limit;hz=0.;
+    }
+  }
   if(uRain+uFog+uFlash>0.0) col=weatherColor(col,rd,dist,hz);
   o = vec4(max(col, 0.0), 1.0);
 }

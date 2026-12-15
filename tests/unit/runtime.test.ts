@@ -156,3 +156,22 @@ it("locks a ripple gesture without rotating or emitting a second tap", () => {
   expect(cam.yaw).toBe(0);
   input.dispose();
 });
+it("picks the underside only when facing the interface", () => {
+  const c = { ...camera(), h: -0.5, pitch: Math.PI / 4 };
+  const b = cameraBasis(c, 0, true);
+  const center = [0, 0];
+  shiftWindow(center, b);
+  expect(center[1]).toBeLessThan(0);
+  expect(projectDrop(0, 0, b, 1, 1, center, 7)).not.toBeNull();
+  expect(
+    projectDrop(
+      0,
+      0,
+      cameraBasis({ ...c, pitch: -1 }, 0, true),
+      1,
+      1,
+      center,
+      7,
+    ),
+  ).toBeNull();
+});

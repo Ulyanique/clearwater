@@ -16,7 +16,7 @@ export function bindTravel(signal: AbortSignal) {
         e.altKey ||
         e.metaKey ||
         e.ctrlKey ||
-        !["KeyW", "KeyA", "KeyS", "KeyD"].includes(e.code) ||
+        !["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"].includes(e.code) ||
         (e.target instanceof Element &&
           e.target.matches("input,select,textarea,[contenteditable]"))
       )
@@ -29,6 +29,9 @@ export function bindTravel(signal: AbortSignal) {
   window.addEventListener("blur", stop, { signal });
   document.addEventListener("visibilitychange", stop, { signal });
   return {
+    get vertical() {
+      return Number(held.has("KeyE")) - Number(held.has("KeyQ"));
+    },
     reset() {
       stop();
       x = z = 0;

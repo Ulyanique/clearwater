@@ -340,3 +340,24 @@ for (const [name, pitch] of [
       timeout: 30000,
     });
   });
+for (const [name, pitch] of [
+  ["dive", -0.35],
+  ["window", 1.55],
+  ["below", 0.1],
+  ["waterline", 0],
+] as const)
+  test(`reference: submerged ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 420 });
+    await page.goto(
+      url +
+        `?t=5&frames=1&noglare&pitch=${pitch}&height=${name === "waterline" ? 0 : -0.6}&fov=${name === "window" ? 112 : 64}&bed=river&boulders=90&grass=60`,
+    );
+    await page.waitForFunction(
+      'window.__frames===1 || !document.querySelector("#err").hidden',
+    );
+    await expect(page.locator("#err")).toBeEmpty();
+    await expect(page.locator("canvas")).toHaveScreenshot(`${name}.png`, {
+      maxDiffPixels: 50,
+      timeout: 30000,
+    });
+  });

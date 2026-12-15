@@ -122,7 +122,7 @@ All sounds use locally generated noise, filters and oscillators. No audio files 
 
 ### Cinematic camera
 
-Open **Scene → Camera**. Choose Surface, Overhead, Horizon or Classic for a smooth change of height and pitch, or set vertical field of view from 35° to 95° (default 64°). The same projection is used for ripple picking. Panorama turns slowly; Ambient also varies height, pitch, daylight (120-second cycle) and weather between clear and rain. Ambient temporarily overrides sky and weather without overwriting the manual setup. A normal press on the canvas returns control to you. Drawing gestures pause the camera instead.
+Open **Scene → Camera**. Choose Surface, Overhead, Horizon or Classic for a smooth change of height and pitch, or set vertical field of view from 35° to 115° (default 64°). The same projection is used for ripple picking. Panorama turns slowly; Ambient also varies height, pitch, daylight (120-second cycle) and weather between clear and rain. Ambient temporarily overrides sky and weather without overwriting the manual setup. A normal press on the canvas returns control to you. Drawing gestures pause the camera instead.
 
 Scene and weather presets ease into their new values over two seconds. Enable **Hide UI when idle** and close the panel to hide controls after four seconds. Move the pointer, touch the screen or press a key to wake them. Camera controls are session-only. Reset scene restores the classic camera and disables idle hiding.
 
@@ -143,3 +143,9 @@ The renderer intersects clipped ellipsoids in world space for the direct, reflec
 The 7 m local ripple window uses the same seabed and clipped stone geometry as the water pass. A vertical probe measures depth from mean water level. The velocity update weights each shared cell face by the shallower depth, capped at 1.2 m. Dry faces have zero normal flux, so tap and rain ripples reflect and travel around emergent rocks. A submerged ledge slows them rather than acting as a wall. This approximation applies to the local solver, not the offshore FFT spectrum.
 
 The two existing ping-pong textures store height, velocity, depth and foam. With boulders raised, ocean slopes and local impacts feed short-lived foam near the waterline; exposed rock shading follows the changing wave height. For a clear demonstration, set **Boulder height** to 100%, lower **Wave height**, and draw a ripple toward a rock. The GPU regression in `tests/e2e/shore.spec.ts` reads the floating-point field directly to check wall flux, depth response, dry cells and foam decay.
+
+### Diving
+
+**Scene → Camera → Dive** descends to −0.62 m; **Look up** widens the vertical FOV to 112° and points toward Snell’s window. **Classic** restores the normal view and 64° lens. Hold **Q** to descend or **E** to ascend, or move **Camera height** between −1.5 and 4 metres. The height is relative to mean water level; the rendered lens is kept above the local bed and rocks. Try `?height=-0.6&pitch=1.55&fov=112&bed=river` or `?height=0&pitch=0&boulders=100`.
+
+A finite near plane samples the wave height across the lens during entry. Underwater, the shader traces the bed directly or follows one internal reflection at the moving ceiling. Fresnel transmission reveals the sky inside the critical angle. Entry bubbles and the optional audio low-pass use the nominal camera height, not a GPU readback; passing wave crests do not repeatedly trigger bursts. Sound remains opt-in.

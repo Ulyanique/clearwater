@@ -6,8 +6,8 @@ interface Camera {
   vp: number;
   h: number;
 }
-function clampPitch(pitch: number) {
-  return Math.max(-1.45, Math.min(0.35, pitch));
+function clampPitch(pitch: number, height: number) {
+  return Math.max(-1.45, Math.min(height < 0 ? 1.55 : 0.35, pitch));
 }
 export function moveCamera(
   cam: Camera,
@@ -19,13 +19,13 @@ export function moveCamera(
   cam.vy = -x * k;
   cam.vp = y * k;
   cam.yaw += cam.vy;
-  cam.pitch = clampPitch(cam.pitch + cam.vp);
+  cam.pitch = clampPitch(cam.pitch + cam.vp, cam.h);
 }
 export function advanceCamera(cam: Camera) {
   cam.vy *= 0.9;
   cam.vp *= 0.9;
   cam.yaw += cam.vy;
-  cam.pitch = clampPitch(cam.pitch + cam.vp);
+  cam.pitch = clampPitch(cam.pitch + cam.vp, cam.h);
 }
 export function isTap(dx: number, dy: number, elapsed: number) {
   return Math.hypot(dx, dy) < 8 && elapsed < 350;

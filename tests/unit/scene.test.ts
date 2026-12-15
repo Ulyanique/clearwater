@@ -69,3 +69,8 @@ it.each([
 ] as const)("tap delta %s %s after %s ms", (x, y, t, expected) =>
   expect(isTap(x, y, t)).toBe(expected),
 );
+it("allows looking up at the wave ceiling underwater", () => {
+  const cam = { ...create(), h: -0.5 };
+  moveCamera(cam, 0, 200, 100);
+  expect(cam.pitch).toBe(1.55);
+});

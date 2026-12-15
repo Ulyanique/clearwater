@@ -104,7 +104,7 @@ export function projectDrop(
 ) {
   const tf = Math.tan(fov / 2);
   const d = B.f.map((x, i) => x + nx * aspect * tf * B.r[i] + ny * tf * B.u[i]);
-  if (!(d[1] < -0.01)) return null;
+  if (B.pos[1] < 0 ? d[1] <= 0.01 : !(d[1] < -0.01)) return null;
   const t = -B.pos[1] / d[1];
   const u = (B.pos[0] + d[0] * t - center[0]) / size + 0.5;
   const v = (B.pos[2] + d[2] * t - center[1]) / size + 0.5;

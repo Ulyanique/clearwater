@@ -96,3 +96,35 @@ it("moves relative to yaw without stealing controls or drifting on blur", () => 
   const stopped = frame(0.1).offset;
   expect(frame(0.1).offset).toEqual(stopped);
 });
+it("dives with a single burst, changes height manually and ascends", () => {
+  document.querySelector<HTMLButtonElement>("[data-shot=snell]")!.click();
+  expect(frame(2).burst).toBe(1);
+  expect(cam.pitch).toBeGreaterThan(1.5);
+  expect(frame(2).burst).toBe(0);
+  expect(input("fov").value).toBe("112");
+  const altitude = input("altitude");
+  altitude.value = "-20";
+  altitude.dispatchEvent(new Event("input"));
+  expect(cam.h).toBe(-0.2);
+  window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyE" }));
+  frame(0.2);
+  frame(0.2);
+  expect(cam.h).toBeCloseTo(0.2);
+  window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyE" }));
+  document.querySelector<HTMLButtonElement>("[data-shot=classic]")!.click();
+  frame(3);
+  expect(input("fov").value).toBe("64");
+});
+it("applies valid underwater preview parameters without a fake entry", () => {
+  controller.abort();
+  controller = new AbortController();
+  cinema = bindCinema(
+    ui.panel,
+    cam,
+    controller.signal,
+    new URLSearchParams("height=-.45&fov=108"),
+  );
+  expect(frame(0).burst).toBe(0);
+  expect(cam.h).toBe(-0.45);
+  expect(input("fov").value).toBe("108");
+});

@@ -249,7 +249,18 @@
           <option value="ambient">Ambient</option>
         </select></label
       >
-      <p>W / S · forward / back &nbsp; A / D · sideways</p>
+      <p>
+        W / S · forward / back &nbsp; A / D · sideways<br />Q · descend &nbsp; E
+        · ascend
+      </p>
+      <div class="pair">
+        <button type="button" data-shot="dive">Dive</button
+        ><button type="button" data-shot="snell">Look up</button>
+      </div>
+      <label for="altitude"
+        >Camera height<output></output
+        ><input type="range" id="altitude" min="-150" max="400" value="155"
+      /></label>
       <div class="pair">
         <button type="button" data-shot="surface">Surface</button
         ><button type="button" data-shot="overhead">Overhead</button>
@@ -260,7 +271,7 @@
       </div>
       <label for="fov"
         >Field of view<output></output
-        ><input id="fov" type="range" min="35" max="95" value="64"
+        ><input id="fov" type="range" min="35" max="115" value="64"
       /></label>
       <label class="switch"
         >Hide UI when idle<input id="idle" type="checkbox"

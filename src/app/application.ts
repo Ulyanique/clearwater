@@ -43,7 +43,7 @@ export function start(
   const ui = app.own(mountUI(fixed, query.has("debug"), query));
   const sound = app.own(bindSound(ui.panel, signal));
   const cam = { yaw: options.yaw, pitch: options.pitch, vy: 0, vp: 0, h: 1.55 };
-  const cinema = bindCinema(ui.panel, cam, signal);
+  const cinema = bindCinema(ui.panel, cam, signal, query);
   canvas.addEventListener(
     "pointerdown",
     (e) => {
@@ -230,7 +230,7 @@ export function start(
       );
       function frame(elapsed: number, dt: number) {
         const t = options.time ?? elapsed;
-        const { state, sky, fov, offset } = cinema.frame(
+        const { state, sky, fov, offset, burst } = cinema.frame(
           loop.frameSeconds,
           ui.state,
           input.dragging,
@@ -276,6 +276,7 @@ export function start(
           }
           if (drop) drop[3] *= state.strength;
           sound.frame({
+            immersion: Math.max(0, Math.min(1, -basis.pos[1] * 6)),
             gust: weather.gust,
             rain: weather.rain,
             flash: weather.flash,
@@ -290,7 +291,7 @@ export function start(
             length: ocean.L,
           });
           tap = undefined;
-          water(hdr, basis, t, state, sky, weather, quality, fov);
+          water(hdr, basis, t, state, sky, weather, quality, fov, burst);
           pipeline.post(
             t,
             state.exposure,

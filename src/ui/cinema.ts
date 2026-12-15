@@ -2,13 +2,15 @@ import { bindTravel } from "./travel";
 import type { moveCamera } from "../camera";
 import type { mountUI } from "./index";
 import { daylight } from "../lighting/daylight";
-import { paint } from "./range";
+import { paint, label } from "./range";
 import { fronts } from "../simulation/weather";
 import type { Vec3 } from "../vector";
 
 type State = ReturnType<typeof mountUI>["state"];
 type Camera = Parameters<typeof moveCamera>[0];
 const shots = {
+  dive: [-0.62, -0.18],
+  snell: [-0.65, 1.55],
   surface: [0.38, -0.15],
   overhead: [3.3, -1.42],
   horizon: [1.45, -0.04],
@@ -46,6 +48,7 @@ export function bindCinema(
   panel: HTMLDetailsElement,
   cam: Camera,
   signal: AbortSignal,
+  query = new URLSearchParams(),
 ) {
   const travel = bindTravel(signal);
   const field = (id: string) =>
@@ -84,6 +87,13 @@ export function bindCinema(
         manual();
         transition();
         target = shots[button.dataset.shot as keyof typeof shots];
+        if (target === shots.snell) {
+          fov.value = "112";
+          refresh();
+        } else if (target === shots.classic) {
+          fov.value = "64";
+          refresh();
+        }
       },
       { signal },
     );
@@ -91,6 +101,27 @@ export function bindCinema(
     button.addEventListener("click", transition, { signal });
   field("weatherPreset").addEventListener("input", transition, { signal });
   panel.addEventListener("looksky", manual, { signal });
+  const altitude = field("altitude");
+  const height = Number(query.get("height") || NaN);
+  if (height >= -1.5 && height <= 4) cam.h = height;
+  function syncHeight() {
+    altitude.valueAsNumber = Math.round(cam.h * 100);
+    label(altitude, (altitude.valueAsNumber / 100).toFixed(2) + " m");
+  }
+  syncHeight();
+  altitude.addEventListener(
+    "input",
+    () => {
+      manual();
+      cam.h = altitude.valueAsNumber / 100;
+      syncHeight();
+    },
+    { signal },
+  );
+  let submerged = cam.h < 0,
+    burst = 0;
+  const angle = Number(query.get("fov") || NaN);
+  if (angle >= 35 && angle <= 115) fov.valueAsNumber = angle;
   const refresh = () => paint(fov, "°");
   refresh();
   fov.addEventListener("input", refresh, { signal });
@@ -140,6 +171,13 @@ export function bindCinema(
     drawing = dragging && state.draw,
   ) {
     if (!dragging) clock += dt;
+    if (travel.vertical) {
+      manual();
+      cam.h = Math.min(
+        4,
+        Math.max(-1.5, cam.h + travel.vertical * Math.min(dt, 0.2)),
+      );
+    }
     const ambient = mode.value === "ambient";
     if (ambient) {
       const phase = (clock * Math.PI) / 60;
@@ -160,6 +198,10 @@ export function bindCinema(
         cam.pitch = mix(cam.pitch, target[1], k);
       }
     }
+    if (altitude.valueAsNumber !== Math.round(cam.h * 100)) syncHeight();
+    burst = Math.max(0, burst - dt / 1.35);
+    if (!submerged && cam.h < 0) burst = 1;
+    submerged = cam.h < 0;
     let sky = ambient ? daylight((420 + clock * 12) % 1440) : sampleSky(dt);
     if (sky) state = { ...state, SUNV: sky.SUNV };
     elapsed += dt;
@@ -179,6 +221,7 @@ export function bindCinema(
     return {
       state,
       sky,
+      burst,
       offset: travel.step(
         drawing ? 0 : dt,
         cam.yaw,

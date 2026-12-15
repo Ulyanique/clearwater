@@ -46,6 +46,7 @@ export function createWaterPass(
     weather: WeatherFrame,
     quality: number,
     fov: number,
+    burst: number,
   ) {
     const SUNV = sky?.SUNV ?? manual;
     const { w: W, h: H } = hdrRT;
@@ -64,6 +65,7 @@ export function createWaterPass(
     const u = pMain.u;
     gl.uniform1i(u.uField, 4);
     gl.uniform1i(u.uBed, beds.indexOf(seabed));
+    gl.uniform1f(u.uEntry, burst);
     gl.uniform1f(u.uNight, sky?.night ?? 0);
     gl.uniform1f(u.uMoon, sky?.moon ? 1 : 0);
     gl.uniform1f(u.uPower, sky?.power ?? 1);

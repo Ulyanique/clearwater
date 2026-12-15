@@ -1,6 +1,7 @@
 import { mulberry } from "../simulation/random";
 import type { WeatherFrame } from "../simulation/weather";
 export type SoundFrame = Pick<WeatherFrame, "gust" | "rain" | "flash"> & {
+  immersion?: number;
   waves: number;
   speed: number;
   drop: number;
@@ -26,7 +27,11 @@ export function soundscape(ctx: AudioContext) {
     node.connect(out);
     return node;
   }
-  const master = gain(ctx.destination);
+  const lowpass = ctx.createBiquadFilter();
+  lowpass.type = "lowpass";
+  lowpass.frequency.value = 20000;
+  lowpass.connect(ctx.destination);
+  const master = gain(lowpass);
   const buses = {
     master,
     surf: gain(master),
@@ -77,8 +82,21 @@ export function soundscape(ctx: AudioContext) {
       for (const key of channels)
         buses[key].gain.setTargetAtTime(values[key], ctx.currentTime, 0.025);
     },
-    frame({ waves, speed, gust, rain: amount, flash, drop }: SoundFrame) {
+    frame({
+      immersion = 0,
+      waves,
+      speed,
+      gust,
+      rain: amount,
+      flash,
+      drop,
+    }: SoundFrame) {
       const now = ctx.currentTime;
+      lowpass.frequency.setTargetAtTime(
+        20000 * Math.pow(0.04, immersion),
+        now,
+        0.08,
+      );
       phase += (now - previous) * speed * 1.35;
       previous = now;
       const swell = 0.68 + 0.32 * Math.sin(phase);

@@ -1,6 +1,7 @@
 import noise from "./common/noise.glsl?raw";
 import bathymetry from "./common/bathymetry.glsl?raw";
 import shoal from "./common/shoal.glsl?raw";
+import dive from "./water/dive.glsl?raw";
 import grass from "./water/grass.glsl?raw";
 import boulders from "./water/boulders.glsl?raw";
 import underwater from "./water/underwater.glsl?raw";
@@ -51,6 +52,7 @@ export const shaders = {
       grass +
       shoal +
       boulders +
+      dive +
       water,
     "water",
   ),

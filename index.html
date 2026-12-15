@@ -652,7 +652,18 @@ body.idle canvas {
           <option value="ambient">Ambient</option>
         </select></label
       >
-      <p>W / S · forward / back &nbsp; A / D · sideways</p>
+      <p>
+        W / S · forward / back &nbsp; A / D · sideways<br />Q · descend &nbsp; E
+        · ascend
+      </p>
+      <div class="pair">
+        <button type="button" data-shot="dive">Dive</button
+        ><button type="button" data-shot="snell">Look up</button>
+      </div>
+      <label for="altitude"
+        >Camera height<output></output
+        ><input type="range" id="altitude" min="-150" max="400" value="155"
+      /></label>
       <div class="pair">
         <button type="button" data-shot="surface">Surface</button
         ><button type="button" data-shot="overhead">Overhead</button>
@@ -663,7 +674,7 @@ body.idle canvas {
       </div>
       <label for="fov"
         >Field of view<output></output
-        ><input id="fov" type="range" min="35" max="95" value="64"
+        ><input id="fov" type="range" min="35" max="115" value="64"
       /></label>
       <label class="switch"
         >Hide UI when idle<input id="idle" type="checkbox"
@@ -897,7 +908,7 @@ var Clearwater = (() => {
   var RSIZE = 7;
   var TEXEL = RSIZE / RN;
   function shiftWindow(center, { pos, f }) {
-    const look = -pos[1] / Math.min(f[1], -0.2);
+    const look = pos[1] < 0 ? -pos[1] / Math.max(f[1], 0.35) : -pos[1] / Math.min(f[1], -0.2);
     return [0, 2].map((axis, i) => {
       const cells = Math.round(
         (pos[axis] + f[axis] * look * 0.9 - center[i]) / TEXEL
@@ -918,7 +929,7 @@ var Clearwater = (() => {
     window.addEventListener(
       "keydown",
       (e) => {
-        if (e.altKey || e.metaKey || e.ctrlKey || !["KeyW", "KeyA", "KeyS", "KeyD"].includes(e.code) || e.target instanceof Element && e.target.matches("input,select,textarea,[contenteditable]"))
+        if (e.altKey || e.metaKey || e.ctrlKey || !["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"].includes(e.code) || e.target instanceof Element && e.target.matches("input,select,textarea,[contenteditable]"))
           return;
         held.add(e.code);
       },
@@ -928,6 +939,9 @@ var Clearwater = (() => {
     window.addEventListener("blur", stop, { signal });
     document.addEventListener("visibilitychange", stop, { signal });
     return {
+      get vertical() {
+        return Number(held.has("KeyE")) - Number(held.has("KeyQ"));
+      },
       reset() {
         stop();
         x = z = 0;
@@ -1036,6 +1050,8 @@ var Clearwater = (() => {
 
   // src/ui/cinema.ts
   var shots = {
+    dive: [-0.62, -0.18],
+    snell: [-0.65, 1.55],
     surface: [0.38, -0.15],
     overhead: [3.3, -1.42],
     horizon: [1.45, -0.04],
@@ -1069,7 +1085,7 @@ var Clearwater = (() => {
     state.SUNV = sun.map((v) => v / length);
     return state;
   }
-  function bindCinema(panel, cam, signal) {
+  function bindCinema(panel, cam, signal, query = new URLSearchParams()) {
     const travel = bindTravel(signal);
     const field = (id) => panel.querySelector("#" + id);
     const fov = field("fov"), idle = field("idle"), mode = panel.querySelector("#motion");
@@ -1099,6 +1115,13 @@ var Clearwater = (() => {
           manual();
           transition();
           target = shots[button.dataset.shot];
+          if (target === shots.snell) {
+            fov.value = "112";
+            refresh();
+          } else if (target === shots.classic) {
+            fov.value = "64";
+            refresh();
+          }
         },
         { signal }
       );
@@ -1106,6 +1129,26 @@ var Clearwater = (() => {
       button.addEventListener("click", transition, { signal });
     field("weatherPreset").addEventListener("input", transition, { signal });
     panel.addEventListener("looksky", manual, { signal });
+    const altitude = field("altitude");
+    const height = Number(query.get("height") || NaN);
+    if (height >= -1.5 && height <= 4) cam.h = height;
+    function syncHeight() {
+      altitude.valueAsNumber = Math.round(cam.h * 100);
+      label(altitude, (altitude.valueAsNumber / 100).toFixed(2) + " m");
+    }
+    syncHeight();
+    altitude.addEventListener(
+      "input",
+      () => {
+        manual();
+        cam.h = altitude.valueAsNumber / 100;
+        syncHeight();
+      },
+      { signal }
+    );
+    let submerged = cam.h < 0, burst = 0;
+    const angle = Number(query.get("fov") || NaN);
+    if (angle >= 35 && angle <= 115) fov.valueAsNumber = angle;
     const refresh = () => paint(fov, "\xB0");
     refresh();
     fov.addEventListener("input", refresh, { signal });
@@ -1149,6 +1192,13 @@ var Clearwater = (() => {
     );
     function frame(dt, state, dragging, sampleSky, drawing = dragging && state.draw) {
       if (!dragging) clock += dt;
+      if (travel.vertical) {
+        manual();
+        cam.h = Math.min(
+          4,
+          Math.max(-1.5, cam.h + travel.vertical * Math.min(dt, 0.2))
+        );
+      }
       const ambient = mode.value === "ambient";
       if (ambient) {
         const phase = clock * Math.PI / 60;
@@ -1169,6 +1219,10 @@ var Clearwater = (() => {
           cam.pitch = mix(cam.pitch, target[1], k);
         }
       }
+      if (altitude.valueAsNumber !== Math.round(cam.h * 100)) syncHeight();
+      burst = Math.max(0, burst - dt / 1.35);
+      if (!submerged && cam.h < 0) burst = 1;
+      submerged = cam.h < 0;
       let sky = ambient ? daylight((420 + clock * 12) % 1440) : sampleSky(dt);
       if (sky) state = { ...state, SUNV: sky.SUNV };
       elapsed += dt;
@@ -1188,6 +1242,7 @@ var Clearwater = (() => {
       return {
         state,
         sky,
+        burst,
         offset: travel.step(
           drawing ? 0 : dt,
           cam.yaw,
@@ -1238,7 +1293,11 @@ var Clearwater = (() => {
       node.connect(out);
       return node;
     }
-    const master = gain(ctx.destination);
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = "lowpass";
+    lowpass.frequency.value = 2e4;
+    lowpass.connect(ctx.destination);
+    const master = gain(lowpass);
     const buses = {
       master,
       surf: gain(master),
@@ -1278,8 +1337,21 @@ var Clearwater = (() => {
         for (const key of channels)
           buses[key].gain.setTargetAtTime(values[key], ctx.currentTime, 0.025);
       },
-      frame({ waves, speed, gust, rain: amount, flash, drop }) {
+      frame({
+        immersion = 0,
+        waves,
+        speed,
+        gust,
+        rain: amount,
+        flash,
+        drop
+      }) {
         const now = ctx.currentTime;
+        lowpass.frequency.setTargetAtTime(
+          2e4 * Math.pow(0.04, immersion),
+          now,
+          0.08
+        );
         phase += (now - previous) * speed * 1.35;
         previous = now;
         const swell = 0.68 + 0.32 * Math.sin(phase);
@@ -1423,21 +1495,21 @@ var Clearwater = (() => {
   }
 
   // src/camera.ts
-  function clampPitch(pitch) {
-    return Math.max(-1.45, Math.min(0.35, pitch));
+  function clampPitch(pitch, height) {
+    return Math.max(-1.45, Math.min(height < 0 ? 1.55 : 0.35, pitch));
   }
   function moveCamera(cam, x, y, shortSide) {
     const k = 1.2 / shortSide;
     cam.vy = -x * k;
     cam.vp = y * k;
     cam.yaw += cam.vy;
-    cam.pitch = clampPitch(cam.pitch + cam.vp);
+    cam.pitch = clampPitch(cam.pitch + cam.vp, cam.h);
   }
   function advanceCamera(cam) {
     cam.vy *= 0.9;
     cam.vp *= 0.9;
     cam.yaw += cam.vy;
-    cam.pitch = clampPitch(cam.pitch + cam.vp);
+    cam.pitch = clampPitch(cam.pitch + cam.vp, cam.h);
   }
   function isTap(dx, dy, elapsed) {
     return Math.hypot(dx, dy) < 8 && elapsed < 350;
@@ -1542,7 +1614,7 @@ var Clearwater = (() => {
   function projectDrop(nx, ny, B, fov, aspect, center, size) {
     const tf = Math.tan(fov / 2);
     const d = B.f.map((x, i) => x + nx * aspect * tf * B.r[i] + ny * tf * B.u[i]);
-    if (!(d[1] < -0.01)) return null;
+    if (B.pos[1] < 0 ? d[1] <= 0.01 : !(d[1] < -0.01)) return null;
     const t = -B.pos[1] / d[1];
     const u = (B.pos[0] + d[0] * t - center[0]) / size + 0.5;
     const v = (B.pos[2] + d[2] * t - center[1]) / size + 0.5;
@@ -1861,6 +1933,9 @@ ${excerpt}`);
   // src/shaders/common/shoal.glsl?raw
   var shoal_default = "// A shallow outcrop in world metres. Intersect the same clipped ellipsoids\n// for the camera, sky reflection, submerged ray and direct-light visibility bounds.\nuniform float uBoulders;\nstruct Stone { vec3 center; vec3 radius; };\nconst int STONES=10;\nconst Stone shoal[STONES]=Stone[](\n  Stone(vec3(-1.12,-.84,-2.8),vec3(.91,1.16,.77)),\n  Stone(vec3(-.42,-1.08,-3.17),vec3(.57,1.16,.59)),\n  Stone(vec3(1.55,-.96,-4.65),vec3(1.04,1.24,.87)),\n  Stone(vec3(.95,-1.36,-2.23),vec3(.62,.68,.51)),\n  Stone(vec3(-1.58,-1.18,-1.68),vec3(.50,.74,.47)),\n  Stone(vec3(1.95,-1.11,-3.78),vec3(.49,1.18,.58)),\n  Stone(vec3(.27,-1.46,-2.02),vec3(.36,.4,.34)),\n  Stone(vec3(-.47,-1.46,-1.73),vec3(.28,.36,.39)),\n  Stone(vec3(-2.35,-1.15,-3.57),vec3(.88,.93,.69)),\n  Stone(vec3(2.15,-1.54,-2.46),vec3(.81,.89,.68))\n);\nStone stoneAt(int i){\n  Stone b=shoal[i];\n  // Grow from below the bed, so smaller settings never levitate.\n  float size=1.-pow(1.-uBoulders,2.4);\n  b.center.y-=(1.0-size)*2.85;\n  b.radius.xz*=.62+.38*size;\n  return b;\n}\nvoid clipStone(vec3 p,vec3 d,vec3 plane,float limit,inout float nearT,inout float farT,inout vec3 normal){\n  float slope=dot(plane,d), gap=limit-dot(plane,p);\n  if(abs(slope)<1e-6){if(gap<0.)farT=-1.;return;}\n  float t=gap/slope;\n  if(slope>0.) farT=min(farT,t);\n  else if(t>nearT){nearT=t;normal=plane;}\n}\nint traceStones(vec3 origin,vec3 ray,inout float distanceToHit,out vec3 normal){\n  int hit=-1;normal=vec3(0.,1.,0.);\n  for(int i=0;i<STONES;i++){\n    Stone b=stoneAt(i);\n    vec3 p=(origin-b.center)/b.radius, d=ray/b.radius;\n    float a=dot(d,d),v=dot(p,d),disc=v*v-a*(dot(p,p)-1.);\n    if(disc<0.)continue;\n    float root=sqrt(disc),lo=(-v-root)/a,hi=(-v+root)/a;\n    if(hi<=0.||lo>=distanceToHit)continue;\n    vec3 local=p+d*lo;\n    float signX=(i%2==0)?1.:-1.;\n    float lean=.22*sin(float(i)*13.7+1.);\n    clipStone(p,d,vec3(.28*signX,1.,lean),.96,lo,hi,local);\n    clipStone(p,d,vec3(.22,.93,-.51),.98,lo,hi,local);\n    clipStone(p,d,vec3(-.86*signX,.51,.37),.91,lo,hi,local);\n    clipStone(p,d,vec3(.34*signX,.52,.88),.93,lo,hi,local);\n    if(lo>.0005&&lo<min(hi,distanceToHit)){\n      vec3 rounded=p+d*lo;\n      normal=normalize(mix(local,rounded,.48)/b.radius);distanceToHit=lo;hit=i;\n    }\n  }\n  return hit;\n}\n";
 
+  // src/shaders/water/dive.glsl?raw
+  var dive_default = "uniform float uEntry;\n// Keep the virtual lens clear of the bottom and emergent stone surfaces.\nvec3 lensPosition(){\n  vec3 eye=uCam;\n  if(eye.y<.4){\n    float path=1.+floorDepth(eye.xz);vec3 normal;\n    if(uBoulders>0.)traceStones(vec3(eye.x,1.,eye.z),vec3(0.,-1.,0.),path,normal);\n    eye.y=max(eye.y,1.-path+.065);\n  }\n  return eye;\n}\nvec3 interfaceSample(vec2 p){\n  const mat2 m=mat2(.8,-.6,.6,.8);\n  vec3 a=textureLod(uSurf,p/uL,0.).xyz;\n  vec3 b=textureLod(uSurf,m*p/(uL*.41)+.37,0.).xyz;\n  vec3 r=textureLod(uRip,(p-uRipCenter)/uRipSize+.5,0.).xyz;\n  return a+vec3(.041*b.x,.1*transpose(m)*b.yz)+r;\n}\n// Below water, the first interface is either the ceiling or a solid.\n// A ceiling ray has a reflected leg back toward the bed, plus transmission\n// to air only inside the local critical angle of the moving wave normal.\nfloat ceilingHit(vec3 eye,vec3 rd,out vec3 normal){\n  normal=vec3(0.,-1.,0.);\n  if(rd.y<=.001)return 0.;\n  float t=max(.001,-eye.y/rd.y);\n  vec3 surface;\n  for(int i=0;i<4;i++){\n    surface=interfaceSample(eye.xz+t*rd.xz);\n    t=clamp((surface.x-eye.y)/rd.y,.001,32.);\n  }\n  if(uBoulders>0.){\n    float limit=t;vec3 hitN;\n    if(traceStones(eye,rd,limit,hitN)>=0)return 0.;\n  }\n  normal=normalize(vec3(surface.y,-1.,surface.z));\n  return t;\n}\nvec3 waterWindow(vec3 reflected,vec3 dir,vec3 normal,vec3 sun){\n  float F=fresnel(-dot(dir,normal),1./IOR);\n  if(F>=1.)return reflected;\n  vec3 air=refract(dir,normal,IOR);\n  vec3 light=sky(air)+(1.-uMoon)*sun*18.*smoothstep(.99996,.999985,dot(air,uSun));\n  return mix(light,reflected,F);\n}\n// Near-lens air released on entry. Each rising ring fades independently.\nvec3 entryBubbles(vec3 col,vec3 light){\n  vec2 p=(vUv-.5)*vec2(uAspect,1.);\n  float age=1.-uEntry;\n  for(int i=0;i<18;i++){\n    float seed=float(i)+1.;\n    float size=.007+.029*hash12(vec2(seed,3.));\n    vec2 center=vec2((hash12(vec2(seed,5.))-.5)*uAspect,-.55+.68*hash12(vec2(seed,7.)));\n    center+=vec2(.038*sin(age*9.+seed),age*(.72+12.*size));\n    vec2 d=(p-center)/size;\n    float radius=length(d);\n    float rim=1.-smoothstep(.03,.23,abs(radius-.82));\n    float spark=1.-smoothstep(.02,.32,length(d-vec2(-.4,.48)));\n    col=mix(col,light*(.34+spark),uEntry*(.56*rim+.75*spark));\n  }\n  return col;\n}\n";
+
   // src/shaders/water/grass.glsl?raw
   var grass_default = "uniform float uGrass;\n// Intersect narrow ribbons rooted on parallel rows. In each row only the\n// nearest clump can overlap a ray. Test against the submerged hit distance.\nfloat seaGrass(vec3 origin,vec3 ray,inout float path){\n  vec3 endPoint=origin+ray*path;\n  vec2 axis=abs(ray.z)>abs(ray.x)?vec2(0.,1.):vec2(1.,0.);\n  float result=0.;\n  for(int pass=0;pass<2;pass++){\n    if(pass==1)axis=axis.yx;\n    float slope=dot(ray.xz,axis);\n    if(abs(slope)<.06)continue;\n    vec2 crossAxis=axis.yx;\n    float row=floor(dot(endPoint.xz,axis)*4.);\n    for(int i=-2;i<=2;i++){\n      float line=(row+float(i)+.5)*.25;\n      line+=.13*(hash12(axis*line+7.)-.5);\n      float t=(line-dot(origin.xz,axis))/slope;\n      if(t<=0.||t>path)continue;\n      vec3 q=origin+t*ray;\n      float along=dot(q.xz,crossAxis);\n      vec2 root=axis*line+crossAxis*((floor(along*2.)+.5)*.5);\n      float seed=hash12(root*13.4+1.);\n      root+=crossAxis*.09*(hash12(root+5.7)-.5);\n      if(seed>uGrass*.23||vnoise(root*1.25)<.38)continue;\n      float height=q.y+floorDepth(root);\n      if(height<0.||height>.42)continue;\n      float x=along-dot(root,crossAxis);\n      float sway=.18*sin(uTime*1.6+root.x*3.+root.y)+.19*dot(uWind,crossAxis);\n      for(int j=0;j<7;j++){\n        float blade=float(j)-3.;\n        float h=height/(.17+.24*hash12(root+blade));\n        if(h>1.)continue;\n        float center=blade*(.009+.035*h)+height*h*sway+.012*sin(h*5.+blade)*h;\n        if(abs(x-center)<.011*(1.-h*h)){\n          path=t;result=.12+.8*h;break;\n        }\n      }\n    }\n  }\n  return result;\n}\n";
 
@@ -1898,7 +1973,7 @@ ${excerpt}`);
   var fresnel_default = "float fresnel(float ci, float n){\n  ci = clamp(ci, 0.0, 1.0);\n  float st2 = (1.0-ci*ci)/(n*n); if (st2 >= 1.0) return 1.0;\n  float ct = sqrt(1.0-st2);\n  float rs = (ci - n*ct)/(ci + n*ct), rp = (n*ci - ct)/(n*ci + ct);\n  return 0.5*(rs*rs + rp*rp);\n}\n";
 
   // src/shaders/water/water.frag?raw
-  var water_default = "uniform float uTint, uCaustic;\nvoid main(){\n  vec3 SUN = DAYLIGHT * mix(vec3(1.12, 0.62, 0.36), vec3(1.), smoothstep(0.14,0.47,uSun.y));\n  SUN = mix(SUN,vec3(0.035,0.065,0.135),uMoon)*uPower;\n  if(uClouds>0.0) SUN*=1.0-0.86*cloudLayer(uSun);\n  SUN *= 1.0-0.80*uRain;\n  vec2 ndc = vUv*2.0-1.0;\n  vec3 rd = normalize(uF + ndc.x*uAspect*uTanF*uR + ndc.y*uTanF*uU);\n  vec3 wd = rd; wd.y = min(wd.y, -0.0015); wd = normalize(wd);\n\n  // ---- surface intersection (height field, fixed-point) ----\n  float t = -uCam.y / wd.y;\n  vec2 xz; vec4 A; vec4 B; vec4 R;\n  const mat2 M = mat2(0.8, -0.6, 0.6, 0.8);\n  const float SC = 0.41, WB = 0.10;\n  float hsum = 0.0;\n  for (int i=0;i<3;i++){\n    xz = uCam.xz + wd.xz*t;\n    A = texture(uSurf, xz/uL);\n    B = texture(uSurf, (M*xz)/(uL*SC) + 0.37);\n    vec2 ruv = (xz - uRipCenter)/uRipSize + 0.5;\n    R = texture(uRip, ruv);\n    hsum = A.x + WB*SC*B.x + R.x;\n    t = (hsum - uCam.y) / wd.y;\n  }\n  vec3 P = uCam + wd*t;\n  A = texBS(uSurf, P.xz/uL);\n  B = texBS(uSurf, (M*P.xz)/(uL*SC) + 0.37);\n  vec2 slope = A.yz + WB*(transpose(M)*B.yz) + R.yz;\n  const mat2 M2 = mat2(0.28, 0.96, -0.96, 0.28);\n  vec4 Cm = texture(uSurf, (M2*P.xz)/(uL*0.13) + 0.71);\n  slope += 0.13*exp(-t*0.18)*(transpose(M2)*Cm.yz);\n  float var = max(A.w - dot(A.yz,A.yz), 0.0) + WB*WB*max(B.w - dot(B.yz,B.yz), 0.0);\n  vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));\n  float dist = t;\n\n  vec3 v = -wd;\n  float nv = dot(n, v);\n  if (nv < 0.02) { n = normalize(n + v*(0.02-nv)); nv = dot(n,v); }\n  float F = fresnel(nv, IOR);\n\n  // ---- reflection ----\n  vec3 rr = reflect(wd, n); rr.y = abs(rr.y);\n  vec3 refl = sky(rr) * 1.25;\n\n  if(uBoulders>0.0 && t<24.0){\n    float reflectedDistance=16.;vec3 reflectedN;\n    if(traceStones(P,rr,reflectedDistance,reflectedN)>=0)\n      refl=exposedStone(P+rr*reflectedDistance,reflectedN,-rr,SUN);\n  }\n\n  // sun glints: GGX with slope-variance widening (LEAN-style)\n  float a2 = 0.00012 + 1.2*var;\n  vec3 h = normalize(v + uSun);\n  float nh = max(dot(n,h),0.0), nl = max(dot(n,uSun),0.0);\n  float c2 = max(nh*nh, 1e-4); float tan2 = (1.0-c2)/c2;\n  float D = exp(-tan2/a2)/(PI*a2*c2*c2);             // Beckmann: no long GGX tail, crisp glints\n  float Vis = 0.5/(nl*sqrt(nv*nv*(1.0-a2)+a2) + nv*sqrt(nl*nl*(1.0-a2)+a2) + 1e-5);\n  float Fh = fresnel(max(dot(h,v),0.0), IOR);\n  vec3 spec = SUN * min(D*Vis*Fh*nl, 12000.0);\n\n  // ---- refraction / underwater ----\n  vec3 tr = refract(wd, n, 1.0/IOR);\n  float fy = -floorDepth(P.xz);\n  float s = (fy - P.y)/tr.y; vec3 FP = P + tr*s;\n  for (int i=0;i<2;i++){ fy = -floorDepth(FP.xz); s = (fy - P.y)/tr.y; FP = P + tr*s; }\n  s = max(s, 0.0);\n\n  int stone=-1;vec3 rockN=vec3(0.,1.,0.);\n  bool nearby=uBoulders>0.0 && length(P.xz-vec2(0.,-3.))<10.;\n  if(nearby){\n    stone=traceStones(P,tr,s,rockN);\n    FP=P+tr*s;\n  }\n  float grass=0.;\n  if(uGrass>0. && dist<11.){\n    grass=seaGrass(P,tr,s);\n    if(grass>0.){FP=P+tr*s;stone=-1;}\n  }\n  float hgt;\n  vec3 alb=bedColor(FP.xz,hgt);\n\n  vec3 sunT = refract(-uSun, vec3(0,1,0), 1.0/IOR);\n  float Ts = 1.0 - fresnel(uSun.y, IOR);\n  float depthHere = max(P.y - FP.y, 0.0);\n  float contact=0.,visibility=1.;\n  if(nearby){\n    contact=stoneContact(FP,stone,-sunT,depthHere/(-sunT.y),visibility);\n    if(stone>=0){alb=granite(FP,rockN);hgt=.45;}\n    else {\n      float drift=contact*(1.-smoothstep(.18,.56,hgt))*(.65+.35*vnoise(FP.xz*21.));\n      alb=mix(alb,vec3(.48,.38,.24),drift);\n    }\n  }\n  if(grass>0.){alb=mix(vec3(.038,.055,.009),vec3(.26,.38,.055),grass);hgt=.38;}\n  // relief: nudge caustic lookup by pseudo height along the sun path; darken gaps a little\n  vec2 cuv = (FP.xz - uCausShift + sunT.xz/(-sunT.y)*(hgt-0.35)*0.05)/uL;\n  // Reproject the reference caustics plane to the local bottom depth.\n  if(uBed!=0 || stone>=0) cuv+=sunT.xz*(uDepth+FP.y)/(-sunT.y*uL);\n  vec3 caus = texture(uCaus, cuv, 1.0).rgb;\n  if(uBed==1) caus=mix(vec3(1.0),caus,.64);\n  // touch ripples focus light too: first-order lensing from the local curvature where the sun ray entered\n  vec2 S = FP.xz - sunT.xz*depthHere/(-sunT.y);\n  float lap = texture(uRip, (S - uRipCenter)/uRipSize + 0.5).a;\n  caus *= clamp(1.0/(1.0 + 0.12*depthHere*lap), 0.45, 3.0);\n  float ao = mix(0.55, 1.0, smoothstep(0.08, 0.42, hgt));\n  if (uCaustic != 1.0) caus = max(vec3(0.), mix(vec3(1.), caus, uCaustic));\n  vec3 SIG_T = (SIG_A + SIG_S) * uDensity * mix(vec3(1.),vec3(2.0,0.82,0.54),uTint);\n  vec3 Esun = SUN * Ts * exp(-SIG_T*depthHere/(-sunT.y)) * caus * (-sunT.y) * mix(0.75, 1.0, ao);\n  if(nearby){\n    Esun*=mix(.15,1.,visibility);\n    ao*=1.-.64*contact;\n    Esun*=1.-.38*contact;\n  }\n  if(stone>=0){\n    Esun*=max(0.,dot(rockN,-sunT))/(-sunT.y);\n    ao*=.55+.45*max(rockN.y,0.);\n  }else if(uBed!=0){\n    // Orient direct lighting to the same relief used for ray intersection.\n    vec2 e=vec2(0.012,0.0);\n    float d=floorDepth(FP.xz);\n    vec3 bedN=normalize(vec3(floorDepth(FP.xz+e)-d,e.x,floorDepth(FP.xz+e.yx)-d));\n    Esun*=max(0.0,dot(bedN,-sunT))/(-sunT.y);\n  }\n  vec3 skyIrr = vec3(0.62, 0.70, 0.78) * PI * 0.22;\n  skyIrr *= mix(vec3(1.0),vec3(0.016,0.037,0.082),uNight);\n  skyIrr *= 1.0-0.38*uRain;\n  skyIrr += uFlash*vec3(0.5,0.6,0.85);\n  vec3 Esky = skyIrr * exp(-(SIG_A + 0.4*SIG_S)*depthHere*1.25) * ao;\n  vec3 Lfloor = alb/PI * (Esun + Esky);\n\n  vec3 Tv = exp(-SIG_T*s);\n  float cosS = dot(sunT, -tr);\n  float g = 0.8; float ph = (1.0-g*g)/(4.0*PI*pow(1.0+g*g-2.0*g*cosS, 1.5));\n  vec3 Lmid = SUN*Ts*exp(-SIG_T*depthHere*0.5/(-sunT.y))*(ph+0.02) + skyIrr*exp(-SIG_A*depthHere*0.6)/(4.0*PI);\n  vec3 Lin = SIG_S/SIG_T * Lmid * (1.0 - Tv) * 3.2;\n  vec3 under = Lfloor*Tv + Lin;\n  under=suspended(under,P,tr,s,SIG_T,SUN,Ts);\n  if(uRays>0.0 && uNight<1.0) under+=shafts(P,tr,s,sunT,SIG_T)*SUN*Ts*(1.0-uNight);\n  if(uBubbles>0.0) under=bubbles(under,P,tr,s,SIG_T,SUN*Ts+skyIrr);\n\n  vec3 col = F*refl + (1.0-F)*under + spec;\n\n  if(nearby){\n    vec2 uv=(P.xz-uRipCenter)/uRipSize+.5;\n    float foam=textureLod(uField,uv,0.).a;\n    vec2 drift=P.xz+.03*slope+.015*vec2(sin(uTime),cos(uTime));\n    float flecks=vnoise(drift*82.)*.6+vnoise(drift*24.)*.4;\n    float cover=smoothstep(.22,.72,foam*(.35+flecks));\n    col=mix(col,vec3(.83,.92,.89)*(skyIrr+SUN*nl)/PI,cover*.88);\n  }\n  if(uLeaves>0.0 && dist<7.0) col=floatLeaves(col,P.xz,slope,dist,SUN,skyIrr);\n\n  if(uBoulders>0.0 && rd.y<0.){\n    vec3 airN;float airDistance=dist;\n    if(traceStones(uCam,rd,airDistance,airN)>=0){\n      col=exposedStone(uCam+rd*airDistance,airN,-rd,SUN);\n      dist=airDistance;\n    }\n  }\n  // distant haze over the water\n  float haze = 1.0 - exp(-dist*0.004);\n  float muh = max(dot(normalize(vec3(wd.x,0.0,wd.z)), uSun), 0.0);\n  vec3 hazeC = vec3(0.60, 0.71, 0.82) + vec3(1.0,0.86,0.66)*(0.22*pow(muh,6.0)+0.3*pow(muh,64.0));\n  hazeC=mix(hazeC,vec3(0.027,0.053,0.115),uNight);\n  col = mix(col, hazeC*0.95, haze*0.8);\n\n  // sky above horizon\n  vec3 skyc = sky(rd);\n  float mu = dot(rd, uSun);\n  skyc += (1.0-uMoon)*SUN*18.0*smoothstep(0.99996, 0.999985, mu);\n  float hz = smoothstep(-0.0005, 0.0015, rd.y);\n  col = mix(col, skyc, hz);\n\n  if(uRain+uFog+uFlash>0.0) col=weatherColor(col,rd,dist,hz);\n  o = vec4(max(col, 0.0), 1.0);\n}\n";
+  var water_default = "uniform float uTint, uCaustic;\nvoid main(){\n  vec3 SUN = DAYLIGHT * mix(vec3(1.12, 0.62, 0.36), vec3(1.), smoothstep(0.14,0.47,uSun.y));\n  SUN = mix(SUN,vec3(0.035,0.065,0.135),uMoon)*uPower;\n  if(uClouds>0.0) SUN*=1.0-0.86*cloudLayer(uSun);\n  SUN *= 1.0-0.80*uRain;\n  vec2 ndc = vUv*2.0-1.0;\n  vec3 rd = normalize(uF + ndc.x*uAspect*uTanF*uR + ndc.y*uTanF*uU);\n  vec3 eye=lensPosition();\n  // A finite near plane lets a single wave cut across the lens.\n  if(abs(eye.y)<.18)eye+=rd*.065*(1.-smoothstep(.08,.18,abs(eye.y)));\n  float waterline=eye.y<.4?interfaceSample(eye.xz).x:0.;\n  bool submerged=eye.y<waterline;\n  vec3 wd = rd; wd.y = min(wd.y, -0.0015); wd = normalize(wd);\n\n  vec3 P,tr,refl,spec;\n  vec2 slope;\n  float dist,F,nl;\n  if(!submerged){\n    // ---- surface intersection (height field, fixed-point) ----\n    float t = (waterline-eye.y) / wd.y;\n    vec2 xz; vec4 A; vec4 B; vec4 R;\n    const mat2 M = mat2(0.8, -0.6, 0.6, 0.8);\n    const float SC = 0.41, WB = 0.10;\n    float hsum = 0.0;\n    for (int i=0;i<3;i++){\n      xz = eye.xz + wd.xz*t;\n      A = texture(uSurf, xz/uL);\n      B = texture(uSurf, (M*xz)/(uL*SC) + 0.37);\n      vec2 ruv = (xz - uRipCenter)/uRipSize + 0.5;\n      R = texture(uRip, ruv);\n      hsum = A.x + WB*SC*B.x + R.x;\n      t = max(.0001,(hsum - eye.y) / wd.y);\n    }\n    P = eye + wd*t;\n    A = texBS(uSurf, P.xz/uL);\n    B = texBS(uSurf, (M*P.xz)/(uL*SC) + 0.37);\n    slope = A.yz + WB*(transpose(M)*B.yz) + R.yz;\n    const mat2 M2 = mat2(0.28, 0.96, -0.96, 0.28);\n    vec4 Cm = texture(uSurf, (M2*P.xz)/(uL*0.13) + 0.71);\n    slope += 0.13*exp(-t*0.18)*(transpose(M2)*Cm.yz);\n    float var = max(A.w - dot(A.yz,A.yz), 0.0) + WB*WB*max(B.w - dot(B.yz,B.yz), 0.0);\n    vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));\n    dist = t;\n\n    vec3 v = -wd;\n    float nv = dot(n, v);\n    if (nv < 0.02) { n = normalize(n + v*(0.02-nv)); nv = dot(n,v); }\n    F = fresnel(nv, IOR);\n\n    // ---- reflection ----\n    vec3 rr = reflect(wd, n); rr.y = abs(rr.y);\n    refl = sky(rr) * 1.25;\n\n    if(uBoulders>0.0 && t<24.0){\n      float reflectedDistance=16.;vec3 reflectedN;\n      if(traceStones(P,rr,reflectedDistance,reflectedN)>=0)\n        refl=exposedStone(P+rr*reflectedDistance,reflectedN,-rr,SUN);\n    }\n\n    // sun glints: GGX with slope-variance widening (LEAN-style)\n    float a2 = 0.00012 + 1.2*var;\n    vec3 h = normalize(v + uSun);\n    float nh = max(dot(n,h),0.0); nl = max(dot(n,uSun),0.0);\n    float c2 = max(nh*nh, 1e-4); float tan2 = (1.0-c2)/c2;\n    float D = exp(-tan2/a2)/(PI*a2*c2*c2);             // Beckmann: no long GGX tail, crisp glints\n    float Vis = 0.5/(nl*sqrt(nv*nv*(1.0-a2)+a2) + nv*sqrt(nl*nl*(1.0-a2)+a2) + 1e-5);\n    float Fh = fresnel(max(dot(h,v),0.0), IOR);\n    spec = SUN * min(D*Vis*Fh*nl, 12000.0);\n\n    // ---- refraction / underwater ----\n    tr = refract(wd, n, 1.0/IOR);\n  }\n  vec3 ceilingNormal=vec3(0.,-1.,0.);\n  float toSurface=0.;\n  if(submerged){\n    toSurface=ceilingHit(eye,rd,ceilingNormal);\n    P=eye+rd*toSurface;\n    tr=toSurface>0.?reflect(rd,ceilingNormal):rd;\n    dist=toSurface;\n  }\n  float fy = -floorDepth(P.xz);\n  float vertical=min(tr.y,-.001);\n  float s = (fy - P.y)/vertical; vec3 FP = P + tr*s;\n  for (int i=0;i<2;i++){ fy = -floorDepth(FP.xz); s = (fy - P.y)/vertical; FP = P + tr*s; }\n  s = max(s, 0.0);\n  if(submerged){\n    if(tr.y>=-.002)s=32.;\n    s=min(s,32.);FP=P+tr*s;\n  }\n\n  int stone=-1;vec3 rockN=vec3(0.,1.,0.);\n  bool nearby=uBoulders>0.0 && length(P.xz-vec2(0.,-3.))<10.;\n  if(nearby){\n    stone=traceStones(P,tr,s,rockN);\n    FP=P+tr*s;\n  }\n  float grass=0.;\n  if(uGrass>0. && dist<11.){\n    grass=seaGrass(P,tr,s);\n    if(grass>0.){FP=P+tr*s;stone=-1;}\n  }\n  float hgt;\n  vec3 alb=bedColor(FP.xz,hgt);\n\n  vec3 sunT = refract(-uSun, vec3(0,1,0), 1.0/IOR);\n  float Ts = 1.0 - fresnel(uSun.y, IOR);\n  float depthHere = max(P.y - FP.y, 0.0);\n  if(submerged)depthHere=max(0.,-FP.y);\n  float contact=0.,visibility=1.;\n  if(nearby){\n    contact=stoneContact(FP,stone,-sunT,depthHere/(-sunT.y),visibility);\n    if(stone>=0){alb=granite(FP,rockN);hgt=.45;}\n    else {\n      float drift=contact*(1.-smoothstep(.18,.56,hgt))*(.65+.35*vnoise(FP.xz*21.));\n      alb=mix(alb,vec3(.48,.38,.24),drift);\n    }\n  }\n  if(grass>0.){alb=mix(vec3(.038,.055,.009),vec3(.26,.38,.055),grass);hgt=.38;}\n  // relief: nudge caustic lookup by pseudo height along the sun path; darken gaps a little\n  vec2 cuv = (FP.xz - uCausShift + sunT.xz/(-sunT.y)*(hgt-0.35)*0.05)/uL;\n  // Reproject the reference caustics plane to the local bottom depth.\n  if(uBed!=0 || stone>=0) cuv+=sunT.xz*(uDepth+FP.y)/(-sunT.y*uL);\n  vec3 caus = texture(uCaus, cuv, 1.0).rgb;\n  if(uBed==1) caus=mix(vec3(1.0),caus,.64);\n  // touch ripples focus light too: first-order lensing from the local curvature where the sun ray entered\n  vec2 S = FP.xz - sunT.xz*depthHere/(-sunT.y);\n  float lap = texture(uRip, (S - uRipCenter)/uRipSize + 0.5).a;\n  caus *= clamp(1.0/(1.0 + 0.12*depthHere*lap), 0.45, 3.0);\n  float ao = mix(0.55, 1.0, smoothstep(0.08, 0.42, hgt));\n  if (uCaustic != 1.0) caus = max(vec3(0.), mix(vec3(1.), caus, uCaustic));\n  vec3 SIG_T = (SIG_A + SIG_S) * uDensity * mix(vec3(1.),vec3(2.0,0.82,0.54),uTint);\n  vec3 Esun = SUN * Ts * exp(-SIG_T*depthHere/(-sunT.y)) * caus * (-sunT.y) * mix(0.75, 1.0, ao);\n  if(nearby){\n    Esun*=mix(.15,1.,visibility);\n    ao*=1.-.64*contact;\n    Esun*=1.-.38*contact;\n  }\n  if(stone>=0){\n    Esun*=max(0.,dot(rockN,-sunT))/(-sunT.y);\n    ao*=.55+.45*max(rockN.y,0.);\n  }else if(uBed!=0){\n    // Orient direct lighting to the same relief used for ray intersection.\n    vec2 e=vec2(0.012,0.0);\n    float d=floorDepth(FP.xz);\n    vec3 bedN=normalize(vec3(floorDepth(FP.xz+e)-d,e.x,floorDepth(FP.xz+e.yx)-d));\n    Esun*=max(0.0,dot(bedN,-sunT))/(-sunT.y);\n  }\n  vec3 skyIrr = vec3(0.62, 0.70, 0.78) * PI * 0.22;\n  skyIrr *= mix(vec3(1.0),vec3(0.016,0.037,0.082),uNight);\n  skyIrr *= 1.0-0.38*uRain;\n  skyIrr += uFlash*vec3(0.5,0.6,0.85);\n  vec3 Esky = skyIrr * exp(-(SIG_A + 0.4*SIG_S)*depthHere*1.25) * ao;\n  vec3 Lfloor = alb/PI * (Esun + Esky);\n\n  vec3 Tv = exp(-SIG_T*s);\n  float cosS = dot(sunT, -tr);\n  float g = 0.8; float ph = (1.0-g*g)/(4.0*PI*pow(1.0+g*g-2.0*g*cosS, 1.5));\n  vec3 Lmid = SUN*Ts*exp(-SIG_T*depthHere*0.5/(-sunT.y))*(ph+0.02) + skyIrr*exp(-SIG_A*depthHere*0.6)/(4.0*PI);\n  vec3 Lin = SIG_S/SIG_T * Lmid * (1.0 - Tv) * 3.2;\n  vec3 under = Lfloor*Tv + Lin;\n  under=suspended(under,P,tr,s,SIG_T,SUN,Ts);\n  if(uRays>0.0 && uNight<1.0) under+=shafts(P,tr,s,sunT,SIG_T)*SUN*Ts*(1.0-uNight);\n  if(uBubbles>0.0) under=bubbles(under,P,tr,s,SIG_T,SUN*Ts+skyIrr);\n\n  if(submerged){\n    vec3 hazeLight=mix(vec3(.012,.21,.25),vec3(.002,.012,.024),uNight)*(1.-.48*uRain);\n    vec3 view=mix(under,hazeLight,1.-exp(-s*.085*uDensity));\n    if(toSurface>0.){\n      view=waterWindow(view,rd,ceilingNormal,SUN);\n      vec3 transmittance=exp(-SIG_T*toSurface);\n      view=mix(hazeLight,view,transmittance);\n      if(uRays>0.)view+=shafts(eye,rd,toSurface,sunT,SIG_T)*SUN*Ts*(1.-uNight);\n    }\n    if(uEntry>0.)view=entryBubbles(view,skyIrr+SUN*.18);\n    o=vec4(max(view,0.),1.);return;\n  }\n  vec3 col = F*refl + (1.0-F)*under + spec;\n\n  if(nearby){\n    vec2 uv=(P.xz-uRipCenter)/uRipSize+.5;\n    float foam=textureLod(uField,uv,0.).a;\n    vec2 drift=P.xz+.03*slope+.015*vec2(sin(uTime),cos(uTime));\n    float flecks=vnoise(drift*82.)*.6+vnoise(drift*24.)*.4;\n    float cover=smoothstep(.22,.72,foam*(.35+flecks));\n    col=mix(col,vec3(.83,.92,.89)*(skyIrr+SUN*nl)/PI,cover*.88);\n  }\n  if(uLeaves>0.0 && dist<7.0) col=floatLeaves(col,P.xz,slope,dist,SUN,skyIrr);\n\n  if(uBoulders>0.0 && rd.y<0.){\n    vec3 airN;float airDistance=dist;\n    if(traceStones(eye,rd,airDistance,airN)>=0){\n      col=exposedStone(eye+rd*airDistance,airN,-rd,SUN);\n      dist=airDistance;\n    }\n  }\n  // distant haze over the water\n  float haze = 1.0 - exp(-dist*0.004);\n  float muh = max(dot(normalize(vec3(wd.x,0.0,wd.z)), uSun), 0.0);\n  vec3 hazeC = vec3(0.60, 0.71, 0.82) + vec3(1.0,0.86,0.66)*(0.22*pow(muh,6.0)+0.3*pow(muh,64.0));\n  hazeC=mix(hazeC,vec3(0.027,0.053,0.115),uNight);\n  col = mix(col, hazeC*0.95, haze*0.8);\n\n  // sky above horizon\n  vec3 skyc = sky(rd);\n  float mu = dot(rd, uSun);\n  skyc += (1.0-uMoon)*SUN*18.0*smoothstep(0.99996, 0.999985, mu);\n  float hz = smoothstep(-0.0005, 0.0015, rd.y);\n  col = mix(col, skyc, hz);\n\n  // From a low lens the tops of the outcrop can occlude the sky too.\n  if(uBoulders>0. && eye.y<.4 && rd.y>=0.){\n    float limit=32.;vec3 airN;\n    if(traceStones(eye,rd,limit,airN)>=0){\n      col=exposedStone(eye+rd*limit,airN,-rd,SUN);\n      dist=limit;hz=0.;\n    }\n  }\n  if(uRain+uFog+uFlash>0.0) col=weatherColor(col,rd,dist,hz);\n  o = vec4(max(col, 0.0), 1.0);\n}\n";
 
   // src/shaders/post/bright.frag?raw
   var bright_default = "uniform sampler2D uSrc; uniform float uThr;\nvoid main(){\n  vec2 px = 1.0/vec2(textureSize(uSrc,0));\n  vec3 c = vec3(0);\n  for (int y=-1;y<=2;y++) for (int x=-1;x<=2;x++) c += texture(uSrc, vUv + (vec2(x,y)-0.5)*px*1.0).rgb;\n  c /= 16.0;\n  float l = max(max(c.r,c.g),c.b);\n  float k = max(l - uThr, 0.0) / max(l, 1e-4);\n  o = vec4(min(c*k, vec3(160.0)), 1);\n}\n";
@@ -2009,7 +2084,7 @@ const int HALF_GRID = GRID_SIZE / 2;
 `;
   var shaders = {
     water: pass(
-      surface_default + noise_default + weather_default + leaves_default + atmosphere_default + sampling_default + bathymetry_default + seabed_default + fresnel_default + underwater_default + grass_default + shoal_default + boulders_default + water_default,
+      surface_default + noise_default + weather_default + leaves_default + atmosphere_default + sampling_default + bathymetry_default + seabed_default + fresnel_default + underwater_default + grass_default + shoal_default + boulders_default + dive_default + water_default,
       "water"
     ),
     bright: pass(bright_default, "bright"),
@@ -3314,7 +3389,7 @@ ${details}` : "");
       bubbles,
       particles,
       rays
-    }, sky, weather, quality, fov) {
+    }, sky, weather, quality, fov, burst) {
       const SUNV = sky?.SUNV ?? manual;
       const { w: W, h: H } = hdrRT;
       device.profiler?.pass("Caustics");
@@ -3331,6 +3406,7 @@ ${details}` : "");
       const u = pMain.u;
       gl.uniform1i(u.uField, 4);
       gl.uniform1i(u.uBed, beds.indexOf(seabed));
+      gl.uniform1f(u.uEntry, burst);
       gl.uniform1f(u.uNight, sky?.night ?? 0);
       gl.uniform1f(u.uMoon, sky?.moon ? 1 : 0);
       gl.uniform1f(u.uPower, sky?.power ?? 1);
@@ -3379,7 +3455,7 @@ ${details}` : "");
     const ui = app2.own(mountUI(fixed, query.has("debug"), query));
     const sound = app2.own(bindSound(ui.panel, signal));
     const cam = { yaw: options.yaw, pitch: options.pitch, vy: 0, vp: 0, h: 1.55 };
-    const cinema = bindCinema(ui.panel, cam, signal);
+    const cinema = bindCinema(ui.panel, cam, signal, query);
     canvas.addEventListener(
       "pointerdown",
       (e) => {
@@ -3480,7 +3556,7 @@ ${details}` : "");
           input.cancel();
         }, frame2 = function(elapsed, dt) {
           const t = options.time ?? elapsed;
-          const { state, sky, fov, offset } = cinema.frame(
+          const { state, sky, fov, offset, burst } = cinema.frame(
             loop.frameSeconds,
             ui.state,
             input.dragging,
@@ -3524,6 +3600,7 @@ ${details}` : "");
             }
             if (drop) drop[3] *= state.strength;
             sound.frame({
+              immersion: Math.max(0, Math.min(1, -basis.pos[1] * 6)),
               gust: weather.gust,
               rain: weather.rain,
               flash: weather.flash,
@@ -3538,7 +3615,7 @@ ${details}` : "");
               length: ocean.L
             });
             tap = void 0;
-            water(hdr, basis, t, state, sky, weather, quality, fov);
+            water(hdr, basis, t, state, sky, weather, quality, fov, burst);
             pipeline.post(
               t,
               state.exposure,
