@@ -2083,7 +2083,7 @@ ${excerpt}`);
   var rippleNormals_default = "uniform sampler2D uSrc; uniform float uTexel;  // metres per texel\nvoid main(){\n  vec2 px = 1.0/vec2(textureSize(uSrc,0));\n  vec4 c=texture(uSrc,vUv);\n  vec4 l=texture(uSrc,vUv-vec2(px.x,0)),r=texture(uSrc,vUv+vec2(px.x,0));\n  vec4 down=texture(uSrc,vUv-vec2(0,px.y)),up=texture(uSrc,vUv+vec2(0,px.y));\n  vec4 d=(vec4(l.r,r.r,down.r,up.r)-c.r)*step(0.,vec4(l.b,r.b,down.b,up.b));\n  vec2 slope=vec2(d.y-d.x,d.w-d.z)/(2.*uTexel);\n  o=c.b<0.?vec4(0.):vec4(c.r,slope,dot(d,vec4(1.))/(uTexel*uTexel));\n}\n";
 
   // src/shaders/caustics/caustics.vert?raw
-  var caustics_default = "#version 300 es\nprecision highp float; precision highp sampler2D;\nlayout(location=0) in vec2 aUV;\nuniform sampler2D uSurf; uniform float uL, uDepth, uIor; uniform vec3 uSun; uniform vec2 uShift;\nout vec2 vSrc;\nvoid main(){\n  ivec2 off = ivec2(gl_InstanceID % 3 - 1, gl_InstanceID / 3 - 1);\n  vec4 s = textureLod(uSurf, aUV, 0.0);\n  vec3 n = normalize(vec3(-s.y, 1.0, -s.z));\n  vec3 r = refract(-uSun, n, 1.0/uIor);\n  vec3 P = vec3(aUV.x*uL, s.x, aUV.y*uL);\n  vec3 F = P + r*((-uDepth - s.x)/r.y);\n  vSrc = aUV*uL;\n  vec2 c = (F.xz - uShift)/uL + vec2(off);\n  gl_Position = vec4(c*2.0-1.0, 0.0, 1.0);\n}\n";
+  var caustics_default = "#version 300 es\nprecision highp float; precision highp sampler2D;\nlayout(location=0) in vec2 aUV;\nuniform sampler2D uSurf; uniform float uL, uDepth, uIor; uniform vec3 uSun; uniform vec2 uShift;\nout vec2 vSrc;\nvoid main(){\n  // Center a 2x2 periodic grid on the target. After removing the flat\n  // refraction shift this leaves half a wavelength of padding on each side.\n  vec2 uv = aUV - 0.5 + vec2(gl_InstanceID % 2, gl_InstanceID / 2);\n  vec4 s = textureLod(uSurf, uv, 0.0);\n  vec3 n = normalize(vec3(-s.y, 1.0, -s.z));\n  vec3 r = refract(-uSun, n, 1.0/uIor);\n  vec3 P = vec3(uv.x*uL, s.x, uv.y*uL);\n  vec3 F = P + r*((-uDepth - s.x)/r.y);\n  vSrc = uv*uL;\n  vec2 c = (F.xz - uShift)/uL;\n  gl_Position = vec4(c*2.0-1.0, 0.0, 1.0);\n}\n";
 
   // src/shaders/caustics/caustics.frag?raw
   var caustics_default2 = "#version 300 es\nprecision highp float;\nin vec2 vSrc; out vec4 o; uniform float uNorm;\nvoid main(){\n  vec2 a = dFdx(vSrc), b = dFdy(vSrc);\n  float area = abs(a.x*b.y - a.y*b.x);\n  float I = min(area*uNorm, 40.0);\n  o = vec4(I);\n}\n";
@@ -2402,7 +2402,7 @@ const int HALF_GRID = GRID_SIZE / 2;
           for (const c of channels2) {
             gl.colorMask(low || c === 0, low || c === 1, low || c === 2, false);
             gl.uniform1f(pCaus.u.uIor, IORS[c]);
-            gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0, 9);
+            gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0, 4);
           }
         } finally {
           gl.colorMask(true, true, true, true);
@@ -3536,33 +3536,31 @@ ${details}` : "");
 
   // src/app/renderer.ts
   var DEPTH = 1.6;
-  function createWaterPass(device, scope, fullscreen, ocean, ripples, getCaustics, pebTex, initialShore) {
+  function createWaterPass(device, scope, fullscreen, ocean, ripples, getCaustics, pebTex, initialShore, initialVegetation) {
     const { gl, bindT, target } = device;
     const { surfRT, L: L2 } = ocean;
     const cache = {};
-    let bare = false, offshore = false;
-    function program(shore) {
-      if (shore > 0 && !offshore) {
-        if (cache.coast) return cache.coast;
-        for (const variant of [shaders.coast, bareCoast]) {
+    const failed = /* @__PURE__ */ new Set();
+    function program(shore, vegetation) {
+      if (shore > 0) {
+        for (const key of ["coast", "sand"]) {
+          if (key === "coast" && vegetation <= 0 || failed.has(key)) continue;
+          if (cache[key]) return cache[key];
           try {
-            return cache.coast = scope.prog(...variant);
+            return cache[key] = scope.prog(
+              ...key === "coast" ? shaders.coast : bareCoast
+            );
           } catch (error) {
             if (gl.isContextLost()) throw error;
-            bare = true;
-            console.warn(
-              "Coastal shader unavailable; trying simpler rendering",
-              error
-            );
+            failed.add(key);
+            console.warn("Coastal shader unavailable", error);
           }
         }
-        offshore = true;
       }
       return cache.water ?? (cache.water = scope.prog(...shaders.water));
     }
-    function resolveShore(shore) {
-      program(shore);
-      return offshore ? 0 : shore;
+    function resolveShore(shore, vegetation) {
+      return program(shore, vegetation) === cache.water ? 0 : shore;
     }
     let atlas;
     function plants() {
@@ -3585,7 +3583,7 @@ ${details}` : "");
       }
       return atlas;
     }
-    program(initialShore);
+    program(initialShore, initialVegetation);
     function render(hdrRT, B, t, {
       SUNV: manual,
       density,
@@ -3603,7 +3601,8 @@ ${details}` : "");
       particles,
       rays
     }, sky, weather, quality, fov, burst, waveClock) {
-      const pMain = program(shore);
+      const pMain = program(shore, vegetation);
+      const bare = pMain !== cache.coast;
       const SUNV = sky?.SUNV ?? manual;
       const { w: W, h: H } = hdrRT;
       device.profiler?.pass("Caustics");
@@ -3860,7 +3859,7 @@ ${details}` : "");
               speed: state.speed,
               drop: drop ? drop[3] / 0.07 : 0
             });
-            const shore = water.resolveShore(state.shore);
+            const shore = water.resolveShore(state.shore, state.vegetation);
             ripples.step(basis, drop, weather.rain, from, {
               bed: beds.indexOf(state.seabed),
               shore,
@@ -3945,7 +3944,8 @@ ${details}` : "");
           ripples,
           () => caustics,
           texture,
-          ui.state.shore
+          ui.state.shore,
+          ui.state.vegetation
         );
         let pipeline = createPost(
           device,

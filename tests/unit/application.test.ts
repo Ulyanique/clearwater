@@ -249,6 +249,12 @@ it("does not allocate a foliage texture for bare dunes", () => {
     new URLSearchParams("noglare&t=2&frames=2&shore=88&vegetation=0"),
   );
   image.dispatchEvent(new Event("load"));
+  const programs = gl.createProgram.mock.calls.length;
+  expect(
+    gl.shaderSource.mock.calls.some(([, src]) =>
+      src.includes("#define BARE_COAST"),
+    ),
+  ).toBe(true);
   const uploads = gl.texSubImage2D.mock.calls.length;
   tick(1);
   expect(gl.texSubImage2D.mock.calls.length).toBe(uploads);
@@ -256,6 +262,7 @@ it("does not allocate a foliage texture for bare dunes", () => {
   field.value = "80";
   field.dispatchEvent(new Event("input", { bubbles: true }));
   tick(2);
+  expect(gl.createProgram.mock.calls.length).toBe(programs + 1);
   expect(gl.texSubImage2D.mock.calls.length).toBe(uploads + 1);
   app.dispose();
   expect(gl.deleteTexture.mock.calls.length).toBe(

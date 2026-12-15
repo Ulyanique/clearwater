@@ -165,6 +165,7 @@ export function start(
         () => caustics,
         texture,
         ui.state.shore,
+        ui.state.vegetation,
       );
       let pipeline = createPost(
         device,
@@ -327,7 +328,7 @@ export function start(
             speed: state.speed,
             drop: drop ? drop[3] / 0.07 : 0,
           });
-          const shore = water.resolveShore(state.shore);
+          const shore = water.resolveShore(state.shore, state.vegetation);
           ripples.step(basis, drop, weather.rain, from, {
             bed: beds.indexOf(state.seabed),
             shore,

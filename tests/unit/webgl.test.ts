@@ -153,7 +153,7 @@ it("renders additive RGB dispersion and restores state even on draw failure", ()
     1.3315, 1.3335, 1.3365,
   ]);
   expect(gl.drawElementsInstanced).toHaveBeenCalledTimes(3);
-  expect(gl.drawElementsInstanced.mock.calls[0][4]).toBe(9);
+  expect(gl.drawElementsInstanced.mock.calls[0][4]).toBe(4);
   gl.drawElementsInstanced.mockImplementationOnce(() => {
     throw Error("draw");
   });

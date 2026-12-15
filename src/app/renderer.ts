@@ -22,38 +22,36 @@ export function createWaterPass(
   getCaustics: () => ReturnType<typeof createCaustics>,
   pebTex: WebGLTexture,
   initialShore: number,
+  initialVegetation: number,
 ) {
   const { gl, bindT, target } = device;
   const { surfRT, L } = ocean;
   // Specialize away terrain searches for open water. Compile the alternate
   // program only if the user crosses the shoreline toggle during this session.
   const cache: Partial<
-    Record<"water" | "coast", ReturnType<typeof scope.prog>>
+    Record<"water" | "coast" | "sand", ReturnType<typeof scope.prog>>
   > = {};
-  let bare = false,
-    offshore = false;
-  function program(shore: number) {
-    if (shore > 0 && !offshore) {
-      if (cache.coast) return cache.coast;
-      for (const variant of [shaders.coast, bareCoast]) {
+  const failed = new Set<string>();
+  function program(shore: number, vegetation: number) {
+    if (shore > 0) {
+      for (const key of ["coast", "sand"] as const) {
+        if ((key === "coast" && vegetation <= 0) || failed.has(key)) continue;
+        if (cache[key]) return cache[key];
         try {
-          return (cache.coast = scope.prog(...variant));
+          return (cache[key] = scope.prog(
+            ...(key === "coast" ? shaders.coast : bareCoast),
+          ));
         } catch (error) {
           if (gl.isContextLost()) throw error;
-          bare = true;
-          console.warn(
-            "Coastal shader unavailable; trying simpler rendering",
-            error,
-          );
+          failed.add(key);
+          console.warn("Coastal shader unavailable", error);
         }
       }
-      offshore = true;
     }
     return (cache.water ??= scope.prog(...shaders.water));
   }
-  function resolveShore(shore: number) {
-    program(shore);
-    return offshore ? 0 : shore;
+  function resolveShore(shore: number, vegetation: number) {
+    return program(shore, vegetation) === cache.water ? 0 : shore;
   }
   let atlas: WebGLTexture | undefined;
   function plants() {
@@ -76,7 +74,7 @@ export function createWaterPass(
     }
     return atlas;
   }
-  program(initialShore);
+  program(initialShore, initialVegetation);
   function render(
     hdrRT: ReturnType<Device["rt"]>,
     B: ReturnType<typeof cameraBasis>,
@@ -105,7 +103,8 @@ export function createWaterPass(
     burst: number,
     waveClock: number,
   ) {
-    const pMain = program(shore);
+    const pMain = program(shore, vegetation);
+    const bare = pMain !== cache.coast;
     const SUNV = sky?.SUNV ?? manual;
     const { w: W, h: H } = hdrRT;
     device.profiler?.pass("Caustics");

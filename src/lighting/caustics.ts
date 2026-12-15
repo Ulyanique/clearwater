@@ -58,7 +58,7 @@ export function createCaustics(
         for (const c of channels) {
           gl.colorMask(low || c === 0, low || c === 1, low || c === 2, false);
           gl.uniform1f(pCaus.u.uIor, IORS[c]);
-          gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0, 9);
+          gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0, 4);
         }
       } finally {
         gl.colorMask(true, true, true, true);
