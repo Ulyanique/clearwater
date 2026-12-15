@@ -37,8 +37,18 @@ export class RenderLoop {
 export class AdaptiveQuality {
   frames = 0;
   averageMs = 16;
+  private stalls = 0;
   sample(dt: number, quality: number) {
-    this.averageMs = this.averageMs * 0.95 + dt * 1000 * 0.05;
+    // Ignore a single compilation/resize spike. Repeated long GPU waits
+    // must not require 90 more frames before Auto reacts.
+    this.stalls = dt >= 0.08 ? this.stalls + 1 : 0;
+    if (this.stalls >= 3) {
+      this.stalls = 0;
+      this.frames = 0;
+      this.averageMs = 16;
+      return Math.max(0.42, quality * 0.75);
+    }
+    this.averageMs = this.averageMs * 0.95 + Math.min(dt, 0.05) * 1000 * 0.05;
     if (++this.frames <= 90) return quality;
     let next = quality;
     if (this.averageMs > 21) next = Math.max(0.42, quality * 0.87);

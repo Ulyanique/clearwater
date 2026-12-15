@@ -13,6 +13,7 @@ float rainImpact(vec2 coord){
   float r2=dot(delta,delta);
   return (r2-1.0)*exp(-r2)*0.008;
 }
+uniform bool uReuseDepth;
 uniform vec2 uFrom,uCenter;
 uniform float uSize,uL;
 uniform sampler2D uSurf;
@@ -22,15 +23,20 @@ void main(){
   vec2 uv = vUv + uShift;
   vec4 c = texture(uSrc, uv);
   vec2 world=uCenter+(vUv-.5)*uSize;
-  float depth=floorDepth(world);
-#ifndef OPEN_WATER
-  if(uBoulders>0.){
-    // Start above even the tallest crest so dry cells have negative depth.
-    float path=depth+1.;vec3 normal;
-    traceStones(vec3(world.x,1.,world.y),vec3(0.,-1.,0.),path,normal);
-    depth=path-1.;
+  // The old field is aligned by whole texels. Never reuse clamped edges.
+  bool outside=any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.)));
+  float depth=c.b;
+  if(!uReuseDepth||outside){
+    depth=floorDepth(world);
+  #ifndef OPEN_WATER
+    if(uBoulders>0.){
+      // Start above even the tallest crest so dry cells have negative depth.
+      float path=depth+1.;vec3 normal;
+      traceStones(vec3(world.x,1.,world.y),vec3(0.,-1.,0.),path,normal);
+      depth=path-1.;
+    }
+  #endif
   }
-#endif
   if(depth<=0.){o=vec4(0.,0.,-1.,0.);return;}
   vec4 l=texture(uSrc,uv-vec2(px.x,0)),r=texture(uSrc,uv+vec2(px.x,0));
   vec4 down=texture(uSrc,uv-vec2(0,px.y)),up=texture(uSrc,uv+vec2(0,px.y));
@@ -53,7 +59,7 @@ void main(){
   // fade out near borders so the local field blends into open water
   vec2 e = min(vUv, 1.0-vUv); float edge = smoothstep(0.0, 0.06, min(e.x,e.y));
   h *= mix(0.9, 1.0, edge); v *= mix(0.9, 1.0, edge);
-  if (uv.x<0.||uv.y<0.||uv.x>1.||uv.y>1.) { h=0.; v=0.; }
+  if (outside) { h=0.; v=0.; }
   // A stores the froth left by breaking crests. Let it spread a little
   // along the waterline and decay even when the next wave is weaker.
   float foam=0.;

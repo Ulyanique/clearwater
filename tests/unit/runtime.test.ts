@@ -175,3 +175,9 @@ it("picks the underside only when facing the interface", () => {
     ),
   ).toBeNull();
 });
+it("backs off on sustained GPU waits but not a single shader compilation", () => {
+  const a = new AdaptiveQuality();
+  for (const t of [1, 0.016, 0.1, 0.1]) expect(a.sample(t, 0.8)).toBe(0.8);
+  expect(a.sample(0.1, 0.8)).toBeCloseTo(0.6);
+  expect(a.frames).toBe(0);
+});

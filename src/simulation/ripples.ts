@@ -29,6 +29,9 @@ export function createRipples(
     const sleepAfter = 900;
     let idleFrames = sleepAfter; // Cleared textures remain flat until the first tap.
     let rainStep = 0;
+    let lastBed = -1,
+      lastShore = -1,
+      lastRocks = -1;
     function step(
       view: View,
       drop: number[] | null,
@@ -46,7 +49,11 @@ export function createRipples(
       const rocks = coast?.boulders ?? 0;
       if (drop || rain > 0 || rocks > 0) idleFrames = 0;
       device.profiler?.finish();
-      if (idleFrames >= sleepAfter) return;
+      if (idleFrames >= sleepAfter) {
+        // The window can move while the ping-pong textures are asleep.
+        lastBed = -1;
+        return;
+      }
       device.profiler?.pass("Ripples");
       idleFrames++;
       gl.disable(gl.BLEND);
@@ -54,9 +61,18 @@ export function createRipples(
       gl.uniform1i(pRipple.u.uSrc, 0);
       target(rip[1 - ripIdx]);
       bindT(0, rip[ripIdx].t);
-      gl.uniform1f(pRipple.u.uShore, coast?.shore ?? 0);
+      const bed = coast?.bed ?? 0,
+        shore = coast?.shore ?? 0;
+      gl.uniform1i(
+        pRipple.u.uReuseDepth,
+        Number(lastBed === bed && lastShore === shore && lastRocks === rocks),
+      );
+      lastBed = bed;
+      lastShore = shore;
+      lastRocks = rocks;
+      gl.uniform1f(pRipple.u.uShore, shore);
       gl.uniform1f(pRipple.u.uBoulders, rocks);
-      gl.uniform1i(pRipple.u.uBed, coast?.bed ?? 0);
+      gl.uniform1i(pRipple.u.uBed, bed);
       gl.uniform2fv(pRipple.u.uCenter, center);
       gl.uniform1f(pRipple.u.uSize, RSIZE);
       if (coast) {

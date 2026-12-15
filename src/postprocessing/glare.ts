@@ -1,7 +1,7 @@
 import type { createDevice } from "../webgl/context";
 import type { resourceScope } from "../webgl/resources";
 import { shaders } from "../shaders";
-import { buildKernel, buildPSF } from "./glareKernel";
+import { glareSpectrum } from "./glareKernel";
 type Scope = ReturnType<typeof resourceScope>;
 type Target = ReturnType<Scope["rt"]>;
 export function createGlare(
@@ -10,7 +10,6 @@ export function createGlare(
   fullscreen: () => void,
 ) {
   const { gl, bindT, target, FFT_FMT } = device;
-  let psf: ReturnType<typeof buildPSF>;
   const pFFTg = prog(...shaders.fftGlare);
   const pGSrc = prog(...shaders.glareSrc);
   const pGMul = prog(...shaders.glareMul);
@@ -27,23 +26,11 @@ export function createGlare(
     const gA = [0, 1].map(() => rt(gX, gY, FFT_FMT, { filter: gl.NEAREST }));
     const gB = [0, 1].map(() => rt(gX, gY, FFT_FMT, { filter: gl.NEAREST }));
     const streakRT = rt(gSW, gSH, gl.RGBA16F);
-    const kernels = buildKernel((psf ??= buildPSF()), gX, gY, gSH).map(
-      (data) => {
-        const t = tex(gX, gY, gl.RGBA32F, { filter: gl.NEAREST });
-        gl.texSubImage2D(
-          gl.TEXTURE_2D,
-          0,
-          0,
-          0,
-          gX,
-          gY,
-          gl.RGBA,
-          gl.FLOAT,
-          data,
-        );
-        return t;
-      },
-    );
+    const kernels = glareSpectrum(gX, gY, gSH).map((data) => {
+      const t = tex(gX, gY, gl.RGBA32F, { filter: gl.NEAREST });
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gX, gY, gl.RGBA, gl.FLOAT, data);
+      return t;
+    });
     function fftGrid(pair: Target[], sign: number, src = 0) {
       gl.useProgram(pFFTg.p);
       gl.uniform1i(pFFTg.u.uSrc, 0);

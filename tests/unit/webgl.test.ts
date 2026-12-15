@@ -225,3 +225,25 @@ it("cleans up program allocations on post initialization failure", () => {
   expect(() => createPost(open(), vi.fn(), true, null)).toThrow(/bright/);
   expect(gl.deleteProgram).toHaveBeenCalledOnce();
 });
+it("invalidates cached obstacle depths when terrain changes but not on texel shifts", () => {
+  const { gl, open } = mock();
+  gl.getActiveUniform.mockReturnValue({ name: "uReuseDepth" });
+  const r = createRipples(open(), vi.fn());
+  const view = { pos: [0, 1, 0], f: [0, -1, 0] as [number, number, number] };
+  const coast = { bed: 0, shore: 0, boulders: 0.8, surface: {}, length: 4.6 };
+  for (const change of [
+    {},
+    {},
+    { shore: 0.4 },
+    { boulders: 0.9 },
+    { bed: 2 },
+    {},
+  ]) {
+    view.pos[0] += 0.1;
+    r.step(view, null, 0, null, Object.assign(coast, change));
+  }
+  expect(
+    gl.uniform1i.mock.calls.filter(([u]) => u === 42).map(([, v]) => v),
+  ).toEqual([0, 1, 0, 0, 0, 1]);
+  r.dispose();
+});

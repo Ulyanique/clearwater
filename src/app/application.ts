@@ -312,7 +312,7 @@ export function start(
             resize(!startup && plan.glare);
           }
         } else if (plan.adaptive) {
-          quality = adaptive.sample(dt, quality);
+          quality = adaptive.sample(loop.frameSeconds, quality);
         }
         resize();
         const t = options.time ?? elapsed;

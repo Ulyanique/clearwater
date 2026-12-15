@@ -28,3 +28,10 @@ it("prioritizes fixed screenshots over reduced glare refresh rates", () => {
   expect(glareInterval(false, 0.55, 2)).toBe(2);
   expect(glareInterval(false, 0.55, 1.5)).toBe(1);
 });
+import { glareSpectrum } from "../../src/postprocessing/glareKernel";
+it("reuses only matching fitted diffraction spectra", () => {
+  const first = glareSpectrum(64, 32, 24);
+  expect(glareSpectrum(64, 32, 24)).toBe(first);
+  expect(glareSpectrum(64, 32, 23)).not.toBe(first);
+  expect(glareSpectrum(32, 64, 23)[0].length).toBe(8192);
+});

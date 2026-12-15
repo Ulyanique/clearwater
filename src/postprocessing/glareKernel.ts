@@ -167,3 +167,17 @@ export function buildKernel(
   }
   return [d1, d2];
 }
+
+// Keep one CPU-only spectrum across display changes. No WebGL handles survive
+// a context loss. The FFT depends on the fitted height, not the HDR size.
+let aperture: ReturnType<typeof buildPSF> | undefined;
+let last: { key: string; data: ReturnType<typeof buildKernel> } | undefined;
+export function glareSpectrum(width: number, height: number, fit: number) {
+  const key = `${width}:${height}:${fit}`;
+  if (last?.key !== key)
+    last = {
+      key,
+      data: buildKernel((aperture ??= buildPSF()), width, height, fit),
+    };
+  return last.data;
+}

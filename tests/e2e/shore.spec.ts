@@ -84,6 +84,21 @@ test("GPU shoal: no flux through rock, slower shallow waves and fading foam", as
       return out;
     }
     const mask = step(empty);
+    // Compare a shifted cached window to a full recomputation, including
+    // the newly exposed strip where sampling the old edge would be wrong.
+    gl.uniform2f(uniform("uShift"), 8 / n, 0);
+    gl.uniform2f(uniform("uCenter"), -1.12 + (8 * 4) / n, -2.8);
+    const fresh = step(mask);
+    gl.uniform1i(uniform("uReuseDepth"), 1);
+    const reused = step(mask);
+    const depthError = reused.reduce(
+      (max, value, i) =>
+        i % 4 === 2 ? Math.max(max, Math.abs(value - fresh[i])) : max,
+      0,
+    );
+    gl.uniform1i(uniform("uReuseDepth"), 0);
+    gl.uniform2f(uniform("uShift"), 0, 0);
+    gl.uniform2f(uniform("uCenter"), -1.12, -2.8);
     const center = 4 * (48 * n + 48);
     // A constant elevation on all wet cells must not drain into the dry side.
     const pool = mask.slice();
@@ -122,6 +137,7 @@ test("GPU shoal: no flux through rock, slower shallow waves and fading foam", as
     gl.uniform2f(uniform("uCenter"), 0, 0);
     const sea = step(empty);
     return {
+      depthError,
       error: gl.getError(),
       beach: beach[center + 2],
       sea: sea[center + 2],
@@ -136,6 +152,7 @@ test("GPU shoal: no flux through rock, slower shallow waves and fading foam", as
       decay: faded[edge + 3],
     };
   });
+  expect(result.depthError).toBeLessThan(0.001);
   expect(result.beach).toBeLessThan(0);
   expect(result.sea).toBeGreaterThan(0);
   expect(result.dryBeach).toBe(0);
