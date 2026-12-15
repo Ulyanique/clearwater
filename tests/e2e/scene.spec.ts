@@ -364,6 +364,10 @@ for (const [name, pitch] of [
 for (const [name, params] of [
   ["beach", "shore=100&pitch=-0.4"],
   ["headland", "shore=80&pitch=-.12&yaw=.45&hour=16"],
+  [
+    "pine-cove",
+    "shore=77&vegetation=95&pitch=-.19&yaw=.08&hour=16.7&weather=cloudy&clouds=12",
+  ],
   ["shallows", "shore=84&height=-.27&pitch=.08&yaw=.35"],
   ["surf", "shore=72&height=.43&pitch=-.1&yaw=-.42&boulders=92"],
 ] as const)

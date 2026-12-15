@@ -57,6 +57,7 @@ void main(){
     if(uShore>0. && rr.y<.63){
       float beachT=landHit(P,rr,72.,20);
       if(beachT>0.)refl=landColor(P+rr*beachT,rr,beachT,SUN);
+      refl=vegetationView(P,rr,beachT>0.?beachT:72.,refl,SUN);
     }
     if(uBoulders>0.0 && t<24.0){
       float reflectedDistance=16.;vec3 reflectedN;
@@ -143,6 +144,7 @@ void main(){
   if (uCaustic != 1.0) caus = max(vec3(0.), mix(vec3(1.), caus, uCaustic));
   vec3 SIG_T = (SIG_A + SIG_S) * uDensity * mix(vec3(1.),vec3(2.0,0.82,0.54),uTint);
   vec3 Esun = SUN * Ts * exp(-SIG_T*depthHere/(-sunT.y)) * caus * (-sunT.y) * mix(0.75, 1.0, ao);
+  if(uShore>0. && shoreDistance(S)>-12.)Esun*=coastLight(vec3(S.x,0.,S.y));
   if(nearby){
     Esun*=mix(.15,1.,visibility);
     ao*=1.-.64*contact;
@@ -238,6 +240,7 @@ void main(){
       col=landColor(eye+rd*landT,rd,landT,SUN);
       dist=landT;hz=0.;
     }
+    col=vegetationView(eye,rd,rd.y>=0.&&landT<0.?100.:dist,col,SUN);
   }
   if(uRain+uFog+uFlash>0.0) col=weatherColor(col,rd,dist,hz);
   o = vec4(max(col, 0.0), 1.0);

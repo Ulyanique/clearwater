@@ -155,3 +155,9 @@ A finite near plane samples the wave height across the lens during entry. Underw
 In **Scene → Water**, increase **Shore proximity** to bring a curved beach into view ahead and to the right. Zero keeps the original open water. Try `?shore=100&bed=sand&pitch=-0.4` for the wash line, `?shore=72&height=.43&pitch=-.1&yaw=-.42&boulders=92` for a view along the rocky coast, or `?shore=84&height=-.27&pitch=.08&yaw=.35` from below. The setting is stored with the scene; old saves default to zero.
 
 The beach slope blends into the selected seabed. The camera, local ripple grid, underwater rays, direct view and reflections share the terrain profile. An animated nearshore swell and foam follow Wave height and Wave speed. Darker damp sand, rock and scrub break up the slope inland. This is a procedural approximation: the ripple solver uses the mean shoreline, not a moving wet/dry fluid boundary or sediment transport.
+
+### Coastal vegetation and shadows
+
+With **Scene → Water → Shore proximity** above zero, **Coastal vegetation** adjusts the density of pines, scrub and dune grass (72% by default). Set it to zero for a bare coast. This is independent of submerged **Seagrass**. Try `?shore=77&vegetation=95&pitch=-.19&yaw=.08&hour=16.7&weather=cloudy&clouds=12&bed=sand` for an afternoon view. Wind bends crowns and grass more strongly than their roots.
+
+`src/simulation/vegetation.ts` draws eight seeded silhouettes into one 1024×512 mipmapped texture, created on first use and released with the WebGL session. These are textured strips anchored to the terrain, not individual 3D branches. The same placement and wind function supplies the shore view, water reflections, refracted view from below, and sunlight occlusion. Direct light on land and the shallow bed also accounts for terrain and rock shadows. Small pebbles and shell fragments are shaded into the strand line above the wash.

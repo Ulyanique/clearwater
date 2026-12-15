@@ -1,3 +1,4 @@
+import vegetation from "./water/vegetation.glsl?raw";
 import coast from "./common/coast.glsl?raw";
 import beach from "./water/beach.glsl?raw";
 import noise from "./common/noise.glsl?raw";
@@ -48,12 +49,13 @@ const waterSource =
   sampling +
   coast +
   bathymetry +
+  shoal +
+  vegetation +
   beach +
   seabed +
   fresnel +
   underwater +
   grass +
-  shoal +
   boulders +
   dive +
   water;

@@ -235,6 +235,7 @@ it("restores the running sky clock and accepts pre-sky saves", () => {
   delete old.grass;
   delete old.boulders;
   delete old.shore;
+  delete old.vegetation;
   delete old.seabed;
   delete old.rays;
   delete old.bubbles;
@@ -287,6 +288,7 @@ it.each([
   { grass: -1 },
   { boulders: 101 },
   { shore: 101 },
+  { vegetation: -1 },
   { seabed: "invalid" },
   { draw: 1 },
   { rays: 101 },
@@ -374,4 +376,19 @@ it("restores shoreline proximity and resets to open water", () => {
   expect(ui.state.shore).toBe(0.85);
   document.querySelector("form")!.reset();
   expect(ui.state.shore).toBe(0);
+});
+it("keeps coastal vegetation separate from underwater grass and accepts a bare shore", () => {
+  ui.dispose();
+  ui = mountUI(
+    false,
+    false,
+    new URLSearchParams("shore=90&vegetation=0&grass=41"),
+  );
+  expect(ui.state.vegetation).toBe(0);
+  ui.dispose();
+  document.body.innerHTML = markup;
+  ui = mountUI(false, false);
+  expect(ui.state).toMatchObject({ shore: 0.9, vegetation: 0, grass: 0.41 });
+  document.querySelector("form")!.reset();
+  expect(ui.state.vegetation).toBe(0.72);
 });

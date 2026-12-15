@@ -6,10 +6,11 @@ const float uShore=0.;
 uniform float uShore;
 #endif
 const vec2 inland=vec2(.6,-.8);
+float shoreOffset(){return 1.55+24.*(1.-uShore)*(1.-uShore);}
 float shoreDistance(vec2 p){
   float along=dot(p,vec2(.8,.6));
   float bay=.61*sin(along*.59)+.27*sin(along*1.43+.8);
-  return dot(p,inland)-1.55-24.*(1.-uShore)*(1.-uShore)+bay;
+  return dot(p,inland)-shoreOffset()+bay;
 }
 float landHeight(vec2 p){
   float d=shoreDistance(p);

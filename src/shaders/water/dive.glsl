@@ -45,6 +45,7 @@ vec3 waterWindow(vec3 reflected,vec3 dir,vec3 normal,vec3 sun,vec3 origin){
   if(uShore>0.){
     float land=landHit(origin,air,80.,24);
     if(land>0.)light=landColor(origin+air*land,air,land,sun);
+    light=vegetationView(origin,air,land>0.?land:80.,light,sun);
   }
   return mix(light,reflected,F);
 }

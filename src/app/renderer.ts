@@ -1,3 +1,4 @@
+import { atlasWidth, atlasHeight, growCoast } from "../simulation/vegetation";
 import { beds } from "../ui/waterEffects";
 import type { WeatherFrame } from "../simulation/weather";
 import type {
@@ -33,6 +34,27 @@ export function createWaterPass(
     const key = shore > 0 ? "coast" : "water";
     return (cache[key] ??= scope.prog(...shaders[key]));
   }
+  let atlas: WebGLTexture | undefined;
+  function plants() {
+    if (!atlas) {
+      atlas = scope.tex(atlasWidth, atlasHeight, gl.SRGB8_ALPHA8, {
+        mip: true,
+      });
+      gl.texSubImage2D(
+        gl.TEXTURE_2D,
+        0,
+        0,
+        0,
+        atlasWidth,
+        atlasHeight,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        growCoast(),
+      );
+      gl.generateMipmap(gl.TEXTURE_2D);
+    }
+    return atlas;
+  }
   program(initialShore);
   return function render(
     hdrRT: ReturnType<Device["rt"]>,
@@ -48,6 +70,7 @@ export function createWaterPass(
       leaves,
       boulders,
       shore,
+      vegetation,
       waves,
       grass,
       bubbles,
@@ -71,6 +94,7 @@ export function createWaterPass(
     target(hdrRT);
     gl.disable(gl.BLEND);
     gl.useProgram(pMain.p);
+    if (shore > 0 && vegetation > 0) bindT(5, plants());
     bindT(0, surfRT.t);
     bindT(1, caustics.texture);
     bindT(2, pebTex);
@@ -90,6 +114,8 @@ export function createWaterPass(
     gl.uniform1i(u.uLayers, quality < 0.65 ? 2 : quality < 0.85 ? 4 : 6);
     gl.uniform1f(u.uGrass, grass);
     if (shore > 0) {
+      gl.uniform1i(u.uPlants, vegetation > 0 ? 5 : 2);
+      gl.uniform1f(u.uVegetation, vegetation);
       gl.uniform1f(u.uShore, shore);
       gl.uniform1f(u.uWaveHeight, waves);
       gl.uniform1f(u.uWaveClock, waveClock);

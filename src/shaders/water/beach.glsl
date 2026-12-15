@@ -72,6 +72,20 @@ vec3 landColor(vec3 q,vec3 ray,float dist,vec3 sun){
   float fleck=vnoise(p*19.);
   n=normalize(n+.14*smoothstep(2.,3.5,d)*vec3(rough-.5,0.,fleck-.5));
   vec3 sand=beachSand(p)*(1.-.54*wet);
+  // A sparse strand line of pebbles and shell fragments above high water.
+  if(d>.25 && d<2.6 && dist<14.){
+    vec2 grid=p*8.;
+    vec2 cell=floor(grid);
+    float seed=hash12(cell+3.4);
+    float line=1.-smoothstep(.08,.58,abs(d-.86-.55*vnoise(p*1.7)));
+    vec2 local=fract(grid)-.22-.56*vec2(hash12(cell),hash12(cell+4.));
+    local.y+=local.x*(seed-.5);
+    local.y*=1.55;
+    float radius=.06+.15*hash12(cell+1.);
+    float mask=(1.-smoothstep(.7,1.,length(local)/radius))*step(seed,.05+.52*line);
+    vec3 shell=mix(vec3(.12,.085,.049),vec3(.85,.77,.59),step(.62,hash12(cell+2.)));
+    sand=mix(sand,shell*(.86-.55*local.y/radius),mask*(1.-smoothstep(6.,14.,dist)));
+  }
   float stone=smoothstep(.35,.72,rough+.55*(1.-n.y));
   vec3 rock=mix(vec3(.079,.053,.034),vec3(.5,.46,.34),rough);
   float shrub=smoothstep(.47,.61,fbm2(p*.63)+.18*(fleck-.5)+.1*rough)*smoothstep(.57,.96,n.y);
@@ -79,7 +93,7 @@ vec3 landColor(vec3 q,vec3 ray,float dist,vec3 sun){
   vec3 bluff=mix(rock,scrub,shrub)*(.65+.52*fleck);
   vec3 base=mix(sand,bluff,smoothstep(1.8,4.3,d+stone+rough));
   vec3 ambient=mix(vec3(.54,.63,.74),vec3(.02,.045,.09),uNight);
-  vec3 color=base*(ambient*(.56+.44*n.y)+sun*max(0.,dot(n,uSun))/PI);
+  vec3 color=base*(ambient*(.56+.44*n.y)+sun*max(0.,dot(n,uSun))*coastLight(q)/PI);
   float grazing=pow(1.-clamp(-dot(n,ray),0.,1.),4.);
   color=mix(color,ambient,wet*grazing*.55);
   return mix(color,ambient,.92*(1.-exp(-dist*.014)));

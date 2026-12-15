@@ -227,6 +227,7 @@ it("compiles coastal rendering once on demand and reuses both variants", () => {
   const app = start(canvas, "bed", new URLSearchParams("noglare&t=2&frames=5"));
   image.dispatchEvent(new Event("load"));
   tick(1);
+  const uploads = gl.texSubImage2D.mock.calls.length;
   const total = gl.createProgram.mock.calls.length;
   const shore = document.querySelector<HTMLInputElement>("#shore")!;
   for (const [i, n] of [80, 100, 0, 70].entries()) {
@@ -234,7 +235,30 @@ it("compiles coastal rendering once on demand and reuses both variants", () => {
     shore.dispatchEvent(new Event("input", { bubbles: true }));
     tick(i + 2);
     expect(gl.createProgram.mock.calls.length).toBe(total + 1);
+    expect(gl.texSubImage2D.mock.calls.length).toBe(uploads + 1);
   }
   app.dispose();
   expect(gl.deleteProgram.mock.calls.length).toBe(total + 1);
+});
+it("does not allocate a foliage texture for bare dunes", () => {
+  const { context, gl } = mock();
+  canvas.getContext = context;
+  const app = start(
+    canvas,
+    "bed",
+    new URLSearchParams("noglare&t=2&frames=2&shore=88&vegetation=0"),
+  );
+  image.dispatchEvent(new Event("load"));
+  const uploads = gl.texSubImage2D.mock.calls.length;
+  tick(1);
+  expect(gl.texSubImage2D.mock.calls.length).toBe(uploads);
+  const field = document.querySelector<HTMLInputElement>("#vegetation")!;
+  field.value = "80";
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  tick(2);
+  expect(gl.texSubImage2D.mock.calls.length).toBe(uploads + 1);
+  app.dispose();
+  expect(gl.deleteTexture.mock.calls.length).toBe(
+    gl.createTexture.mock.calls.length,
+  );
 });
