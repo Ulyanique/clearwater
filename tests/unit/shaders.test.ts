@@ -15,3 +15,26 @@ it("assembles named programs with exactly one GLSL version and entry point per s
     }
   }
 });
+it("keeps every full-size ellipsoid inside the shared segment rejection bounds", () => {
+  const source = shaders.water[1];
+  const shapes = [
+    ...source.matchAll(/Stone\(vec3\(([^)]+)\),vec3\(([^)]+)\)\)/g),
+  ];
+  expect(shapes).toHaveLength(10);
+  const limits = [
+    ...source.matchAll(
+      /(?:lessThan\(max|greaterThan\(min)\(origin,endPoint\),vec3\(([^)]+)\)/g,
+    ),
+  ].map((m) => m[1].replace("-drop", "").split(",").map(Number));
+  expect(limits).toHaveLength(2);
+  for (const [, center, radius] of shapes) {
+    const r = radius.split(",").map(Number);
+    center
+      .split(",")
+      .map(Number)
+      .forEach((v, i) => {
+        expect(v - r[i]).toBeGreaterThanOrEqual(limits[0][i]);
+        expect(v + r[i]).toBeLessThanOrEqual(limits[1][i]);
+      });
+  }
+});

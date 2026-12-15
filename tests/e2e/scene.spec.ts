@@ -429,3 +429,16 @@ test("live recovery isolates saved rocks and returns in Safe mode", async ({
   await page.reload();
   await expect(page.locator("#activeShader")).toHaveText("Active: safe");
 });
+test("reference: Lagoon sunset", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 400 });
+  await page.goto(
+    url +
+      "?lagoon&t=5&frames=1&noglare&hour=17.3&yaw=1.13&pitch=-.12&clouds=48&bed=sand",
+  );
+  await page.waitForFunction("window.__frames===1");
+  await expect(page.locator("#activeShader")).toHaveText("Active: lagoon");
+  await expect(page.locator("canvas")).toHaveScreenshot("lagoon-sunset.png", {
+    maxDiffPixels: 50,
+    timeout: 30000,
+  });
+});

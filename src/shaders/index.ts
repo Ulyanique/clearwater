@@ -96,6 +96,7 @@ export const lagoonWater = pass(
     coast +
     bathymetry +
     seabed +
+    fresnel +
     lagoon,
   "lagoon",
 );

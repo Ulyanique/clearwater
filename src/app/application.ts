@@ -371,10 +371,14 @@ export function start(
             drop: drop ? drop[3] / 0.07 : 0,
           });
           const shore = water.resolveShore(state.shore, state.vegetation);
+          // One growth curve for both passes, not a pow per stone per ray.
+          const boulders = water.supportsRocks()
+            ? 1 - (1 - state.boulders) ** 2.4
+            : 0;
           ripples.step(basis, drop, weather.rain, from, {
             bed: beds.indexOf(state.seabed),
             shore,
-            boulders: water.supportsRocks() ? state.boulders : 0,
+            boulders,
             surface: ocean.surfRT.t,
             length: ocean.L,
           });
@@ -383,7 +387,7 @@ export function start(
             hdr,
             basis,
             t,
-            { ...state, shore },
+            { ...state, shore, boulders },
             sky,
             weather,
             quality,

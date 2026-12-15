@@ -18,7 +18,7 @@ const Stone shoal[STONES]=Stone[](
 Stone stoneAt(int i){
   Stone b=shoal[i];
   // Grow from below the bed, so smaller settings never levitate.
-  float size=1.-pow(1.-uBoulders,2.4);
+  float size=uBoulders; // precomputed growth shared with the ripple solver
   b.center.y-=(1.0-size)*2.85;
   b.radius.xz*=.62+.38*size;
   return b;
@@ -32,6 +32,12 @@ void clipStone(vec3 p,vec3 d,vec3 plane,float limit,inout float nearT,inout floa
 }
 int traceStones(vec3 origin,vec3 ray,inout float distanceToHit,out vec3 normal){
   int hit=-1;normal=vec3(0.,1.,0.);
+  // Conservative segment bounds in metres. The entire shoal moves down as
+  // it shrinks. Reject parallel and vertical misses without dividing by ray.
+  vec3 endPoint=origin+ray*distanceToHit;
+  float drop=(1.-uBoulders)*2.85;
+  if(any(lessThan(max(origin,endPoint),vec3(-3.24,-2.61-drop,-5.53)))||
+     any(greaterThan(min(origin,endPoint),vec3(2.97,.33-drop,-1.20))))return -1;
   for(int i=0;i<STONES;i++){
     Stone b=stoneAt(i);
     vec3 p=(origin-b.center)/b.radius, d=ray/b.radius;
