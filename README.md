@@ -161,3 +161,7 @@ The beach slope blends into the selected seabed. The camera, local ripple grid, 
 With **Scene → Water → Shore proximity** above zero, **Coastal vegetation** adjusts the density of pines, scrub and dune grass (72% by default). Set it to zero for a bare coast. This is independent of submerged **Seagrass**. Try `?shore=77&vegetation=95&pitch=-.19&yaw=.08&hour=16.7&weather=cloudy&clouds=12&bed=sand` for an afternoon view. Wind bends crowns and grass more strongly than their roots.
 
 `src/simulation/vegetation.ts` draws eight seeded silhouettes into one 1024×512 mipmapped texture, created on first use and released with the WebGL session. These are textured strips anchored to the terrain, not individual 3D branches. The same placement and wind function supplies the shore view, water reflections, refracted view from below, and sunlight occlusion. Direct light on land and the shallow bed also accounts for terrain and rock shadows. Small pebbles and shell fragments are shaded into the strand line above the wash.
+
+### Compatibility startup
+
+Live Windows sessions default to compact open water to bypass expensive driver compilation. `?safe` forces this path elsewhere. `?full` opts back into the full scene (may stall affected drivers). Fixed-time references still use full shaders unless `safe` is present. Shore and foliage settings are retained but not drawn in compatibility mode.

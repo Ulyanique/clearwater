@@ -156,6 +156,14 @@ export function start(
         mip: true,
         aniso: 16,
       });
+      const compact =
+        query.has("safe") ||
+        (!fixed &&
+          !query.has("full") &&
+          /Windows NT/.test(navigator.userAgent));
+      if (compact)
+        document.getElementById("notice")!.textContent =
+          "Compatibility mode · open water only";
       const water = createWaterPass(
         device,
         scope,
@@ -166,6 +174,7 @@ export function start(
         texture,
         ui.state.shore,
         ui.state.vegetation,
+        compact,
       );
       let pipeline = createPost(
         device,

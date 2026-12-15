@@ -328,3 +328,16 @@ it.each([1, 2])(
     expect(gl.deleteProgram.mock.calls.length).toBe(count + 2);
   },
 );
+it("avoids both heavy shaders on Windows even with a saved shore", () => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Windows NT 10.0");
+  const { gl, context } = mock();
+  canvas.getContext = context;
+  const app = start(canvas, "bed", new URLSearchParams("shore=90"));
+  image.dispatchEvent(new Event("load"));
+  tick(0);
+  const sources = gl.shaderSource.mock.calls.map(([, s]) => s).join("");
+  expect(sources).toContain("Compatibility path");
+  expect(sources).not.toContain("vegetationView");
+  expect(app.state.shore).toBe(0.9);
+  app.dispose();
+});

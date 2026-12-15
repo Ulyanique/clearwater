@@ -84,3 +84,5 @@ export const bareCoast = pass(
   "#define BARE_COAST\n" + waterSource,
   "bare coast",
 );
+import compact from "./water/compact.frag?raw";
+export const compactWater = pass(surface + compact, "compact");

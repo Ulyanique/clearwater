@@ -10,7 +10,7 @@ import type {
   mountUI,
 } from "../index";
 import type { resourceScope } from "../webgl/resources";
-import { shaders, bareCoast } from "../shaders";
+import { shaders, bareCoast, compactWater } from "../shaders";
 export const DEPTH = 1.6;
 type Device = ReturnType<typeof createDevice>;
 export function createWaterPass(
@@ -23,6 +23,7 @@ export function createWaterPass(
   pebTex: WebGLTexture,
   initialShore: number,
   initialVegetation: number,
+  compact: boolean,
 ) {
   const { gl, bindT, target } = device;
   const { surfRT, L } = ocean;
@@ -33,6 +34,7 @@ export function createWaterPass(
   > = {};
   const failed = new Set<string>();
   function program(shore: number, vegetation: number) {
+    if (compact) return (cache.water ??= scope.prog(...compactWater));
     if (shore > 0) {
       for (const key of ["coast", "sand"] as const) {
         if ((key === "coast" && vegetation <= 0) || failed.has(key)) continue;
@@ -48,7 +50,14 @@ export function createWaterPass(
         }
       }
     }
-    return (cache.water ??= scope.prog(...shaders.water));
+    try {
+      return (cache.water ??= scope.prog(...shaders.water));
+    } catch (error) {
+      if (gl.isContextLost()) throw error;
+      console.warn("Using compact water", error);
+      compact = true;
+      return (cache.water = scope.prog(...compactWater));
+    }
   }
   function resolveShore(shore: number, vegetation: number) {
     return program(shore, vegetation) === cache.water ? 0 : shore;

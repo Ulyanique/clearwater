@@ -1829,7 +1829,7 @@ var Clearwater = (() => {
       gl.shaderSource(shader, src);
       gl.compileShader(shader);
       if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-        const log = gl.getShaderInfoLog(shader) ?? "Compilation failed";
+        const log = gl.getShaderInfoLog(shader) || (gl.isContextLost() ? "Graphics context lost" : "Compilation failed (no driver log)");
         const line = Number(/ERROR: \d+:(\d+)/.exec(log)?.[1]);
         const excerpt = line ? src.split("\n").map((text, i) => `${i + 1}  ${text}`).slice(Math.max(0, line - 4), line + 2).join("\n") : "";
         throw Error(`Shader ${label2}: ${log}
@@ -2137,6 +2137,9 @@ ${excerpt}`);
     return data;
   }
 
+  // src/shaders/water/compact.frag?raw
+  var compact_default = "// Compatibility path: no terrain traversal, foliage, or nested ray searches.\nuniform float uCaustic,uPower,uNight;\nvoid main(){\n  vec2 p=vUv*2.-1.;\n  vec3 d=normalize(uF+uTanF*(p.x*uAspect*uR+p.y*uU));\n  vec3 sky=mix(vec3(.68,.83,.94),vec3(.09,.31,.64),max(d.y,0.));\n  float h=max(.03,uCam.y);\n  vec2 x=uCam.xz+d.xz*h/max(.008,-d.y);\n  vec2 local=(x-uRipCenter)/uRipSize;\n  vec2 slope=texture(uSurf,x/uL).yz+texture(uRip,local+.5).yz*(1.-smoothstep(.42,.5,max(abs(local.x),abs(local.y))));\n  vec3 n=normalize(vec3(-slope.x,1.,-slope.y));\n  vec3 r=refract(d,n,1./IOR);\n  vec2 bed=x+r.xz*uDepth/max(.25,-r.y);\n  float path=uDepth/max(.25,-r.y)+length(x-uCam.xz)*.1;\n  if(uCam.y<0.){\n    path=max(.05,uDepth+uCam.y)/max(.02,-d.y);\n    bed=uCam.xz+d.xz*path;\n    sky=vec3(.06,.42,.46);\n  }\n  vec3 light=texture(uCaus,(bed-uCausShift)/uL,1.).rgb;\n  vec3 sand=texture(uPeb,bed/2.3).rgb*max(vec3(.1),mix(vec3(1.),light,uCaustic));\n  vec3 water=mix(vec3(.018,.16,.19),sand,exp(-SIG_A*uDensity*path));\n  float f=.02+.98*pow(1.-clamp(dot(-d,n),0.,1.),5.);\n  float glint=pow(max(0.,dot(reflect(d,n),uSun)),350.);\n  if(uCam.y>=0.)water=mix(water,sky,f)+glint*DAYLIGHT;\n  vec3 color=mix(water,sky,smoothstep(-.035,0.,d.y));\n  o=vec4(color*(.04+uPower*max(.12,uSun.y)) * mix(vec3(1.),vec3(.3,.45,.8),uNight),1.);\n}\n";
+
   // src/shaders/index.ts
   function pass(fragment, name) {
     return [fullscreen_default, header_default + fragment, name];
@@ -2169,6 +2172,7 @@ const int HALF_GRID = GRID_SIZE / 2;
     "#define BARE_COAST\n" + waterSource,
     "bare coast"
   );
+  var compactWater = pass(surface_default + compact_default, "compact");
 
   // src/webgl/resources.ts
   function resourceScope(device) {
@@ -3536,12 +3540,13 @@ ${details}` : "");
 
   // src/app/renderer.ts
   var DEPTH = 1.6;
-  function createWaterPass(device, scope, fullscreen, ocean, ripples, getCaustics, pebTex, initialShore, initialVegetation) {
+  function createWaterPass(device, scope, fullscreen, ocean, ripples, getCaustics, pebTex, initialShore, initialVegetation, compact) {
     const { gl, bindT, target } = device;
     const { surfRT, L: L2 } = ocean;
     const cache = {};
     const failed = /* @__PURE__ */ new Set();
     function program(shore, vegetation) {
+      if (compact) return cache.water ?? (cache.water = scope.prog(...compactWater));
       if (shore > 0) {
         for (const key of ["coast", "sand"]) {
           if (key === "coast" && vegetation <= 0 || failed.has(key)) continue;
@@ -3557,7 +3562,14 @@ ${details}` : "");
           }
         }
       }
-      return cache.water ?? (cache.water = scope.prog(...shaders.water));
+      try {
+        return cache.water ?? (cache.water = scope.prog(...shaders.water));
+      } catch (error) {
+        if (gl.isContextLost()) throw error;
+        console.warn("Using compact water", error);
+        compact = true;
+        return cache.water = scope.prog(...compactWater);
+      }
     }
     function resolveShore(shore, vegetation) {
       return program(shore, vegetation) === cache.water ? 0 : shore;
@@ -3936,6 +3948,9 @@ ${details}` : "");
           mip: true,
           aniso: 16
         });
+        const compact = query.has("safe") || !fixed && !query.has("full") && /Windows NT/.test(navigator.userAgent);
+        if (compact)
+          document.getElementById("notice").textContent = "Compatibility mode \xB7 open water only";
         const water = createWaterPass(
           device,
           scope,
@@ -3945,7 +3960,8 @@ ${details}` : "");
           () => caustics,
           texture,
           ui.state.shore,
-          ui.state.vegetation
+          ui.state.vegetation,
+          compact
         );
         let pipeline = createPost(
           device,

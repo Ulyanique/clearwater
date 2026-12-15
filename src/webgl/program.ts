@@ -14,7 +14,11 @@ export function createProgram(
     gl.shaderSource(shader, src);
     gl.compileShader(shader);
     if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-      const log = gl.getShaderInfoLog(shader) ?? "Compilation failed";
+      const log =
+        gl.getShaderInfoLog(shader) ||
+        (gl.isContextLost()
+          ? "Graphics context lost"
+          : "Compilation failed (no driver log)");
       const line = Number(/ERROR: \d+:(\d+)/.exec(log)?.[1]);
       const excerpt = line
         ? src
