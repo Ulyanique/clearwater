@@ -60,7 +60,9 @@ export function createWaterPass(
     bindT(1, caustics.texture);
     bindT(2, pebTex);
     bindT(3, ripples.texture);
+    bindT(4, ripples.field);
     const u = pMain.u;
+    gl.uniform1i(u.uField, 4);
     gl.uniform1i(u.uBed, beds.indexOf(seabed));
     gl.uniform1f(u.uNight, sky?.night ?? 0);
     gl.uniform1f(u.uMoon, sky?.moon ? 1 : 0);

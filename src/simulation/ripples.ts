@@ -33,9 +33,16 @@ export function createRipples(
       drop: number[] | null,
       rain = 0,
       from: number[] | null = null,
+      coast?: {
+        bed: number;
+        boulders: number;
+        surface: WebGLTexture;
+        length: number;
+      },
     ) {
       const shift = shiftWindow(center, view);
-      if (drop || rain > 0) idleFrames = 0;
+      const rocks = coast?.boulders ?? 0;
+      if (drop || rain > 0 || rocks > 0) idleFrames = 0;
       device.profiler?.finish();
       if (idleFrames >= sleepAfter) return;
       device.profiler?.pass("Ripples");
@@ -45,6 +52,15 @@ export function createRipples(
       gl.uniform1i(pRipple.u.uSrc, 0);
       target(rip[1 - ripIdx]);
       bindT(0, rip[ripIdx].t);
+      gl.uniform1f(pRipple.u.uBoulders, rocks);
+      gl.uniform1i(pRipple.u.uBed, coast?.bed ?? 0);
+      gl.uniform2fv(pRipple.u.uCenter, center);
+      gl.uniform1f(pRipple.u.uSize, RSIZE);
+      if (coast) {
+        bindT(1, coast.surface);
+        gl.uniform1i(pRipple.u.uSurf, 1);
+        gl.uniform1f(pRipple.u.uL, coast.length);
+      }
       gl.uniform2f(pRipple.u.uShift, shift[0], shift[1]);
       const [u, v, radius, strength] = drop ?? [0, 0, 0, 0];
       gl.uniform2f(pRipple.u.uRainStep, rain, rainStep++ % 65536);
@@ -60,7 +76,16 @@ export function createRipples(
       fullscreen();
     }
 
-    return { step, center, size: RSIZE, texture: ripN.t, dispose };
+    return {
+      step,
+      get field() {
+        return rip[ripIdx].t;
+      },
+      center,
+      size: RSIZE,
+      texture: ripN.t,
+      dispose,
+    };
   } catch (error) {
     dispose();
     throw error;

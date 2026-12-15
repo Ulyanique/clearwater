@@ -141,6 +141,14 @@ void main(){
 
   vec3 col = F*refl + (1.0-F)*under + spec;
 
+  if(nearby){
+    vec2 uv=(P.xz-uRipCenter)/uRipSize+.5;
+    float foam=textureLod(uField,uv,0.).a;
+    vec2 drift=P.xz+.03*slope+.015*vec2(sin(uTime),cos(uTime));
+    float flecks=vnoise(drift*82.)*.6+vnoise(drift*24.)*.4;
+    float cover=smoothstep(.22,.72,foam*(.35+flecks));
+    col=mix(col,vec3(.83,.92,.89)*(skyIrr+SUN*nl)/PI,cover*.88);
+  }
   if(uLeaves>0.0 && dist<7.0) col=floatLeaves(col,P.xz,slope,dist,SUN,skyIrr);
 
   if(uBoulders>0.0 && rd.y<0.){

@@ -1,3 +1,6 @@
+import noise from "./common/noise.glsl?raw";
+import bathymetry from "./common/bathymetry.glsl?raw";
+import shoal from "./common/shoal.glsl?raw";
 import grass from "./water/grass.glsl?raw";
 import boulders from "./water/boulders.glsl?raw";
 import underwater from "./water/underwater.glsl?raw";
@@ -36,14 +39,17 @@ const grid = `const int GRID_SIZE = ${N};\nconst int HALF_GRID = GRID_SIZE / 2;\
 export const shaders = {
   water: pass(
     surface +
+      noise +
       weather +
       leaves +
       atmosphere +
       sampling +
+      bathymetry +
       seabed +
       fresnel +
       underwater +
       grass +
+      shoal +
       boulders +
       water,
     "water",
@@ -61,7 +67,7 @@ export const shaders = {
   spectrum: pass(grid + spectrum, "spectrum"),
   fft: pass(grid + fft, "fft"),
   resolve: pass(resolve, "resolve"),
-  ripple: pass(ripple, "ripple"),
+  ripple: pass(noise + bathymetry + shoal + ripple, "ripple"),
   rippleNormals: pass(rippleNormals, "rippleNormals"),
   caustics: [causticsVertex, causticsFragment, "caustics"] as const,
 };

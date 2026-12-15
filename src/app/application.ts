@@ -1,3 +1,5 @@
+import { beds } from "../ui/waterEffects";
+import { shiftWindow } from "../simulation/rippleWindow";
 import { bindCinema } from "../ui/cinema";
 import { bindSound } from "../ui/sound";
 import { WeatherMotion } from "../simulation/weather";
@@ -253,6 +255,9 @@ export function start(
             Math.min(1.8, state.waves * (1 + weather.gust * 0.5)),
             weather,
           );
+          // Project into the destination window, not the previous camera frame.
+          const dropCenter = [...ripples.center];
+          if (tap) shiftWindow(dropCenter, basis);
           const project = (point: number[]) =>
             projectDrop(
               (point[0] / innerWidth) * 2 - 1,
@@ -260,7 +265,7 @@ export function start(
               basis,
               fov,
               hdr.w / hdr.h,
-              ripples.center,
+              dropCenter,
               ripples.size,
             );
           const drop = tap ? project(tap) : null;
@@ -278,7 +283,12 @@ export function start(
             speed: state.speed,
             drop: drop ? drop[3] / 0.07 : 0,
           });
-          ripples.step(basis, drop, weather.rain, from);
+          ripples.step(basis, drop, weather.rain, from, {
+            bed: beds.indexOf(state.seabed),
+            boulders: state.boulders,
+            surface: ocean.surfRT.t,
+            length: ocean.L,
+          });
           tap = undefined;
           water(hdr, basis, t, state, sky, weather, quality, fov);
           pipeline.post(

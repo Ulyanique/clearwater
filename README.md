@@ -136,4 +136,10 @@ Use **W/S** to move forward/back and **A/D** to strafe relative to the viewing d
 
 Under **Scene → Water**, raise **Boulder height** to 100% to expose a group of ten rocks in front of the starting camera. Lower the slider to submerge the outcrop. **Seagrass** controls the density of rooted, swaying blades independently. Both controls default to zero and work with all four beds. For a close view, reset the camera and try `?bed=sand&boulders=100&grass=65&pitch=-0.7`.
 
-The renderer intersects clipped ellipsoids in world space for the direct, reflected and refracted rays. Soft shadows use the enclosing ellipsoids; sediment is a material blend, not transported grains. Seagrass uses two sets of submerged ribbons with wind-modulated sway. These are visual features: the ripple solver does not yet treat the rocks as solid boundaries.
+The renderer intersects clipped ellipsoids in world space for the direct, reflected and refracted rays. Soft shadows use the enclosing ellipsoids; sediment is a material blend, not transported grains. Seagrass uses two sets of submerged ribbons with wind-modulated sway.
+
+### Shoreline physics
+
+The 7 m local ripple window uses the same seabed and clipped stone geometry as the water pass. A vertical probe measures depth from mean water level. The velocity update weights each shared cell face by the shallower depth, capped at 1.2 m. Dry faces have zero normal flux, so tap and rain ripples reflect and travel around emergent rocks. A submerged ledge slows them rather than acting as a wall. This approximation applies to the local solver, not the offshore FFT spectrum.
+
+The two existing ping-pong textures store height, velocity, depth and foam. With boulders raised, ocean slopes and local impacts feed short-lived foam near the waterline; exposed rock shading follows the changing wave height. For a clear demonstration, set **Boulder height** to 100%, lower **Wave height**, and draw a ripple toward a rock. The GPU regression in `tests/e2e/shore.spec.ts` reads the floating-point field directly to check wall flux, depth response, dry cells and foam decay.
