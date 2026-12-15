@@ -327,9 +327,10 @@ export function start(
             speed: state.speed,
             drop: drop ? drop[3] / 0.07 : 0,
           });
+          const shore = water.resolveShore(state.shore);
           ripples.step(basis, drop, weather.rain, from, {
             bed: beds.indexOf(state.seabed),
-            shore: state.shore,
+            shore,
             boulders: state.boulders,
             surface: ocean.surfRT.t,
             length: ocean.L,
@@ -339,7 +340,7 @@ export function start(
             hdr,
             basis,
             t,
-            state,
+            { ...state, shore },
             sky,
             weather,
             quality,

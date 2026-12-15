@@ -290,3 +290,34 @@ it.each(["", "noglare"])(
     );
   },
 );
+it.each([1, 2])(
+  "recovers from %i coastal link failures without retrying every frame",
+  (failures) => {
+    const { context, gl } = mock();
+    canvas.getContext = context;
+    const app = start(
+      canvas,
+      "bed",
+      new URLSearchParams("noglare&t=2&frames=3&shore=0"),
+    );
+    image.dispatchEvent(new Event("load"));
+    tick(1);
+    const count = gl.createProgram.mock.calls.length,
+      uploads = gl.texSubImage2D.mock.calls.length;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    gl.getProgramInfoLog.mockReturnValue("");
+    for (let i = 0; i < failures; i++)
+      gl.getProgramParameter.mockReturnValueOnce(0);
+    const shore = document.querySelector<HTMLInputElement>("#shore")!;
+    shore.value = "80";
+    shore.dispatchEvent(new Event("input", { bubbles: true }));
+    tick(2);
+    tick(3);
+    expect(window.__frames).toBe(3);
+    expect(app.state.shore).toBe(0.8);
+    expect(gl.createProgram.mock.calls.length).toBe(count + 2);
+    expect(gl.texSubImage2D.mock.calls.length).toBe(uploads);
+    app.dispose();
+    expect(gl.deleteProgram.mock.calls.length).toBe(count + 2);
+  },
+);

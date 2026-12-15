@@ -79,3 +79,8 @@ export const shaders = {
   rippleNormals: pass(rippleNormals, "rippleNormals"),
   caustics: [causticsVertex, causticsFragment, "caustics"] as const,
 };
+
+export const bareCoast = pass(
+  "#define BARE_COAST\n" + waterSource,
+  "bare coast",
+);

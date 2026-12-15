@@ -1978,7 +1978,7 @@ ${excerpt}`);
   }
 
   // src/shaders/water/vegetation.glsl?raw
-  var vegetation_default = "#ifndef OPEN_WATER\nuniform sampler2D uPlants;\nuniform float uVegetation;\nconst vec2 alongBeach=vec2(.8,.6);\n// Sparse strips of grass, low scrub and pines. Positions are independent of\n// the camera; sunlight, reflections and the eye intersect the same strips.\nvec4 grove(vec3 origin,vec3 ray,float limit,bool shadow){\n  vec4 result=vec4(0.);\n  float toward=dot(ray.xz,inland);\n  if(uVegetation<=0.)return result;\n  float start=dot(origin.xz,inland)-shoreOffset();\n  if(max(start,start+limit*toward)<0.)return result;\n  for(int j=0;j<10;j++){\n    int i=toward>0.?j:9-j;\n    bool tree=i>=5,grass=i<3;\n    float row=grass?1.58+.31*float(i):tree?4.7+float(i-5)*1.76:2.56+float(i-3)*.98;\n    // Slightly skew each planting strip instead of aligning whole rows.\n    float skew=.085*sin(13.4*float(i)+1.1);\n    float along=dot(origin.xz,alongBeach);\n    float rate=toward-skew*dot(ray.xz,alongBeach);\n    if(abs(rate)<.003)continue;\n    float t=(row-start+skew*along)/rate;\n    if(t<=.005||t>=limit)continue;\n    vec3 hit=origin+ray*t;\n    float span=tree?3.25:grass?.42:1.07;\n    float shift=float(i)*17.43;\n    float across=dot(hit.xz,alongBeach)/span+shift;\n    vec2 key=vec2(floor(across),float(i)+9.);\n    float seed=hash12(key);\n    float cluster=vnoise(vec2(key.x*.43,key.y));\n    if(seed>uVegetation*(.48+cluster))continue;\n    float variant=hash12(key+6.18);\n    float center=.36+.28*hash12(key+2.71);\n    float lateral=(key.x+center-shift)*span;\n    vec2 root=inland*(row+shoreOffset()+skew*lateral)+alongBeach*lateral;\n    if(shoreDistance(root)<.97)continue;\n    float scale=.5+.59*hash12(key+12.47);\n    float height=(tree?3.84:grass?.32:.84)*scale;\n    // Follow the slope under the full width of low plants, but keep tree\n    // trunks vertical even on steep banks.\n    float ground=landHeight(tree?root:hit.xz);\n    float y=(hit.y-ground)/height+(tree?.074:grass?.13:.18);\n    if(y<0.||y>=1.)continue;\n    float wind=dot(uWind,alongBeach)+.4*dot(uWind,inland);\n    float sway=wind*(.68+.32*sin(uTime*2.1+shift+root.x))*y*y;\n    float x=(fract(across)-center)/(.92*scale)+.5-sway*(grass?.27:tree?.062:.11);\n    if(x<0.||x>1.)continue;\n    float tile=tree?floor(variant*4.):(grass?2.:0.)+floor(variant*2.);\n    vec2 atlas=(vec2(tile,tree?0.:1.)+vec2(x,y))/vec2(4.,2.);\n    float lod=clamp(log2(max(.25,.57*t/height))+(shadow?2.55:.4),0.,4.);\n    vec4 plant=textureLod(uPlants,atlas,lod);\n    if(plant.a<.018)continue;\n    float opacity=smoothstep(.035,.91,plant.a)*(1.-smoothstep(17.,57.,t));\n    vec3 pigment=plant.rgb/max(plant.a,.018);\n    pigment*=mix(vec3(.74,.86,.98),vec3(1.18,1.06,.79),seed);\n    pigment*=mix(.41,1.12,smoothstep(.18,.74,y));\n    float mist=1.-exp(-.011*t);\n    pigment=mix(pigment,vec3(.28,.34,.39),mist);\n    result+=vec4(pigment*opacity,opacity)*(1.-result.a);\n    if(result.a>.985)break;\n  }\n  return result;\n}\nfloat coastLight(vec3 p){\n  float visibility=1.;\n  // Coarse horizon test for cast shadows from dunes and rocky ridges.\n  float t=.18;\n  for(int i=0;i<8;i++){\n    vec3 q=p+uSun*t;\n    float gap=q.y-landHeight(q.xz);\n    visibility=min(visibility,smoothstep(-.07,.025,gap/t));\n    t*=1.95;\n  }\n  float shade=grove(p+vec3(0.,.015,0.),uSun,26.,true).a;\n  if(uBoulders>0. && p.y<.35 && length(p.xz-vec2(0.,-3.))<8.){\n    float reach=8.;vec3 normal;\n    if(traceStones(p+vec3(0.,.01,0.),uSun,reach,normal)>=0)visibility*=.12;\n  }\n  return mix(.13,1.,visibility*(1.-.65*shade));\n}\nvec3 vegetationView(vec3 origin,vec3 ray,float limit,vec3 background,vec3 sun){\n  vec4 plants=grove(origin,ray,min(limit,66.),false);\n  if(plants.a==0.)return background;\n  float back=pow(max(0.,dot(ray,uSun)),6.);\n  vec3 ambient=mix(vec3(.44,.56,.65),vec3(.018,.036,.078),uNight);\n  vec3 light=ambient+sun*(.14+.1*back);\n  vec3 color=plants.rgb*light;\n  return background*(1.-plants.a)+color;\n}\n#else\n#define coastLight(p) 1.\n#define vegetationView(o,r,t,c,s) c\n#endif\n";
+  var vegetation_default = "#if !defined(OPEN_WATER) && !defined(BARE_COAST)\nuniform sampler2D uPlants;\nuniform float uVegetation;\nconst vec2 alongBeach=vec2(.8,.6);\n// Sparse strips of grass, low scrub and pines. Positions are independent of\n// the camera; sunlight, reflections and the eye intersect the same strips.\nvec4 grove(vec3 origin,vec3 ray,float limit,bool shadow){\n  vec4 result=vec4(0.);\n  float toward=dot(ray.xz,inland);\n  if(uVegetation<=0.)return result;\n  float start=dot(origin.xz,inland)-shoreOffset();\n  if(max(start,start+limit*toward)<0.)return result;\n  for(int j=0;j<10;j++){\n    int i=toward>0.?j:9-j;\n    bool tree=i>=5,grass=i<3;\n    float row=grass?1.58+.31*float(i):tree?4.7+float(i-5)*1.76:2.56+float(i-3)*.98;\n    // Slightly skew each planting strip instead of aligning whole rows.\n    float skew=.085*sin(13.4*float(i)+1.1);\n    float along=dot(origin.xz,alongBeach);\n    float rate=toward-skew*dot(ray.xz,alongBeach);\n    if(abs(rate)<.003)continue;\n    float t=(row-start+skew*along)/rate;\n    if(t<=.005||t>=limit)continue;\n    vec3 hit=origin+ray*t;\n    float span=tree?3.25:grass?.42:1.07;\n    float shift=float(i)*17.43;\n    float across=dot(hit.xz,alongBeach)/span+shift;\n    vec2 key=vec2(floor(across),float(i)+9.);\n    float seed=hash12(key);\n    float cluster=vnoise(vec2(key.x*.43,key.y));\n    if(seed>uVegetation*(.48+cluster))continue;\n    float variant=hash12(key+6.18);\n    float center=.36+.28*hash12(key+2.71);\n    float lateral=(key.x+center-shift)*span;\n    vec2 root=inland*(row+shoreOffset()+skew*lateral)+alongBeach*lateral;\n    if(shoreDistance(root)<.97)continue;\n    float scale=.5+.59*hash12(key+12.47);\n    float height=(tree?3.84:grass?.32:.84)*scale;\n    // Follow the slope under the full width of low plants, but keep tree\n    // trunks vertical even on steep banks.\n    float ground=landHeight(tree?root:hit.xz);\n    float y=(hit.y-ground)/height+(tree?.074:grass?.13:.18);\n    if(y<0.||y>=1.)continue;\n    float wind=dot(uWind,alongBeach)+.4*dot(uWind,inland);\n    float sway=wind*(.68+.32*sin(uTime*2.1+shift+root.x))*y*y;\n    float x=(fract(across)-center)/(.92*scale)+.5-sway*(grass?.27:tree?.062:.11);\n    if(x<0.||x>1.)continue;\n    float tile=tree?floor(variant*4.):(grass?2.:0.)+floor(variant*2.);\n    vec2 atlas=(vec2(tile,tree?0.:1.)+vec2(x,y))/vec2(4.,2.);\n    float lod=clamp(log2(max(.25,.57*t/height))+(shadow?2.55:.4),0.,4.);\n    vec4 plant=textureLod(uPlants,atlas,lod);\n    if(plant.a<.018)continue;\n    float opacity=smoothstep(.035,.91,plant.a)*(1.-smoothstep(17.,57.,t));\n    vec3 pigment=plant.rgb/max(plant.a,.018);\n    pigment*=mix(vec3(.74,.86,.98),vec3(1.18,1.06,.79),seed);\n    pigment*=mix(.41,1.12,smoothstep(.18,.74,y));\n    float mist=1.-exp(-.011*t);\n    pigment=mix(pigment,vec3(.28,.34,.39),mist);\n    result+=vec4(pigment*opacity,opacity)*(1.-result.a);\n    if(result.a>.985)break;\n  }\n  return result;\n}\nfloat coastLight(vec3 p){\n  float visibility=1.;\n  // Coarse horizon test for cast shadows from dunes and rocky ridges.\n  float t=.18;\n  for(int i=0;i<8;i++){\n    vec3 q=p+uSun*t;\n    float gap=q.y-landHeight(q.xz);\n    visibility=min(visibility,smoothstep(-.07,.025,gap/t));\n    t*=1.95;\n  }\n  float shade=grove(p+vec3(0.,.015,0.),uSun,26.,true).a;\n  if(uBoulders>0. && p.y<.35 && length(p.xz-vec2(0.,-3.))<8.){\n    float reach=8.;vec3 normal;\n    if(traceStones(p+vec3(0.,.01,0.),uSun,reach,normal)>=0)visibility*=.12;\n  }\n  return mix(.13,1.,visibility*(1.-.65*shade));\n}\nvec3 vegetationView(vec3 origin,vec3 ray,float limit,vec3 background,vec3 sun){\n  vec4 plants=grove(origin,ray,min(limit,66.),false);\n  if(plants.a==0.)return background;\n  float back=pow(max(0.,dot(ray,uSun)),6.);\n  vec3 ambient=mix(vec3(.44,.56,.65),vec3(.018,.036,.078),uNight);\n  vec3 light=ambient+sun*(.14+.1*back);\n  vec3 color=plants.rgb*light;\n  return background*(1.-plants.a)+color;\n}\n#else\n#define coastLight(p) 1.\n#define vegetationView(o,r,t,c,s) c\n#endif\n";
 
   // src/shaders/common/coast.glsl?raw
   var coast_default = "// Signed distance along the beach slope, positive inland. All passes use\n// the same world-space shoreline, including the local depth solver.\n#ifdef OPEN_WATER\nconst float uShore=0.;\n#else\nuniform float uShore;\n#endif\nconst vec2 inland=vec2(.6,-.8);\nfloat shoreOffset(){return 1.55+24.*(1.-uShore)*(1.-uShore);}\nfloat shoreDistance(vec2 p){\n  float along=dot(p,vec2(.8,.6));\n  float bay=.61*sin(along*.59)+.27*sin(along*1.43+.8);\n  return dot(p,inland)-shoreOffset()+bay;\n}\nfloat landHeight(vec2 p){\n  float d=shoreDistance(p);\n  float beach=.16*d+.032*(vnoise(p*2.)-.5)+.077*(vnoise(p*.63)-.5);\n  if(d<2.)return beach;\n  // Rocky headlands break up the dunes. Longer wavelengths dominate inland.\n  float head=vnoise(p*.13+vec2(3.1,1.7));\n  float bluff=smoothstep(.44,.78,head)*smoothstep(2.,6.,d);\n  float hills=smoothstep(9.,42.,d)*(2.+8.*vnoise(p*.043));\n  float detail=vnoise(p*.37)+.35*vnoise(p*1.2);\n  return min(beach,1.12)+bluff*(.68+1.24*detail)+hills+.3*detail*smoothstep(2.,5.,d);\n}\n";
@@ -2165,6 +2165,10 @@ const int HALF_GRID = GRID_SIZE / 2;
     rippleNormals: pass(rippleNormals_default, "rippleNormals"),
     caustics: [caustics_default, caustics_default2, "caustics"]
   };
+  var bareCoast = pass(
+    "#define BARE_COAST\n" + waterSource,
+    "bare coast"
+  );
 
   // src/webgl/resources.ts
   function resourceScope(device) {
@@ -3536,9 +3540,29 @@ ${details}` : "");
     const { gl, bindT, target } = device;
     const { surfRT, L: L2 } = ocean;
     const cache = {};
+    let bare = false, offshore = false;
     function program(shore) {
-      const key = shore > 0 ? "coast" : "water";
-      return cache[key] ?? (cache[key] = scope.prog(...shaders[key]));
+      if (shore > 0 && !offshore) {
+        if (cache.coast) return cache.coast;
+        for (const variant of [shaders.coast, bareCoast]) {
+          try {
+            return cache.coast = scope.prog(...variant);
+          } catch (error) {
+            if (gl.isContextLost()) throw error;
+            bare = true;
+            console.warn(
+              "Coastal shader unavailable; trying simpler rendering",
+              error
+            );
+          }
+        }
+        offshore = true;
+      }
+      return cache.water ?? (cache.water = scope.prog(...shaders.water));
+    }
+    function resolveShore(shore) {
+      program(shore);
+      return offshore ? 0 : shore;
     }
     let atlas;
     function plants() {
@@ -3562,7 +3586,7 @@ ${details}` : "");
       return atlas;
     }
     program(initialShore);
-    return function render(hdrRT, B, t, {
+    function render(hdrRT, B, t, {
       SUNV: manual,
       density,
       seabed,
@@ -3589,7 +3613,7 @@ ${details}` : "");
       target(hdrRT);
       gl.disable(gl.BLEND);
       gl.useProgram(pMain.p);
-      if (shore > 0 && vegetation > 0) bindT(5, plants());
+      if (!bare && shore > 0 && vegetation > 0) bindT(5, plants());
       bindT(0, surfRT.t);
       bindT(1, caustics.texture);
       bindT(2, pebTex);
@@ -3609,8 +3633,10 @@ ${details}` : "");
       gl.uniform1i(u.uLayers, quality < 0.65 ? 2 : quality < 0.85 ? 4 : 6);
       gl.uniform1f(u.uGrass, grass);
       if (shore > 0) {
-        gl.uniform1i(u.uPlants, vegetation > 0 ? 5 : 2);
-        gl.uniform1f(u.uVegetation, vegetation);
+        if (!bare) {
+          gl.uniform1i(u.uPlants, vegetation > 0 ? 5 : 2);
+          gl.uniform1f(u.uVegetation, vegetation);
+        }
         gl.uniform1f(u.uShore, shore);
         gl.uniform1f(u.uWaveHeight, waves);
         gl.uniform1f(u.uWaveClock, waveClock);
@@ -3643,7 +3669,8 @@ ${details}` : "");
       gl.uniform2fv(u.uRipCenter, ripples.center);
       gl.uniform2fv(u.uCausShift, causShift);
       fullscreen();
-    };
+    }
+    return Object.assign(render, { resolveShore });
   }
 
   // src/app/application.ts
@@ -3833,9 +3860,10 @@ ${details}` : "");
               speed: state.speed,
               drop: drop ? drop[3] / 0.07 : 0
             });
+            const shore = water.resolveShore(state.shore);
             ripples.step(basis, drop, weather.rain, from, {
               bed: beds.indexOf(state.seabed),
-              shore: state.shore,
+              shore,
               boulders: state.boulders,
               surface: ocean.surfRT.t,
               length: ocean.L
@@ -3845,7 +3873,7 @@ ${details}` : "");
               hdr,
               basis,
               t,
-              state,
+              { ...state, shore },
               sky,
               weather,
               quality,

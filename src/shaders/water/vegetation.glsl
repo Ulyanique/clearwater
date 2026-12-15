@@ -1,4 +1,4 @@
-#ifndef OPEN_WATER
+#if !defined(OPEN_WATER) && !defined(BARE_COAST)
 uniform sampler2D uPlants;
 uniform float uVegetation;
 const vec2 alongBeach=vec2(.8,.6);

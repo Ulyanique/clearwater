@@ -10,7 +10,7 @@ import type {
   mountUI,
 } from "../index";
 import type { resourceScope } from "../webgl/resources";
-import { shaders } from "../shaders";
+import { shaders, bareCoast } from "../shaders";
 export const DEPTH = 1.6;
 type Device = ReturnType<typeof createDevice>;
 export function createWaterPass(
@@ -30,9 +30,30 @@ export function createWaterPass(
   const cache: Partial<
     Record<"water" | "coast", ReturnType<typeof scope.prog>>
   > = {};
+  let bare = false,
+    offshore = false;
   function program(shore: number) {
-    const key = shore > 0 ? "coast" : "water";
-    return (cache[key] ??= scope.prog(...shaders[key]));
+    if (shore > 0 && !offshore) {
+      if (cache.coast) return cache.coast;
+      for (const variant of [shaders.coast, bareCoast]) {
+        try {
+          return (cache.coast = scope.prog(...variant));
+        } catch (error) {
+          if (gl.isContextLost()) throw error;
+          bare = true;
+          console.warn(
+            "Coastal shader unavailable; trying simpler rendering",
+            error,
+          );
+        }
+      }
+      offshore = true;
+    }
+    return (cache.water ??= scope.prog(...shaders.water));
+  }
+  function resolveShore(shore: number) {
+    program(shore);
+    return offshore ? 0 : shore;
   }
   let atlas: WebGLTexture | undefined;
   function plants() {
@@ -56,7 +77,7 @@ export function createWaterPass(
     return atlas;
   }
   program(initialShore);
-  return function render(
+  function render(
     hdrRT: ReturnType<Device["rt"]>,
     B: ReturnType<typeof cameraBasis>,
     t: number,
@@ -95,7 +116,7 @@ export function createWaterPass(
     target(hdrRT);
     gl.disable(gl.BLEND);
     gl.useProgram(pMain.p);
-    if (shore > 0 && vegetation > 0) bindT(5, plants());
+    if (!bare && shore > 0 && vegetation > 0) bindT(5, plants());
     bindT(0, surfRT.t);
     bindT(1, caustics.texture);
     bindT(2, pebTex);
@@ -115,8 +136,10 @@ export function createWaterPass(
     gl.uniform1i(u.uLayers, quality < 0.65 ? 2 : quality < 0.85 ? 4 : 6);
     gl.uniform1f(u.uGrass, grass);
     if (shore > 0) {
-      gl.uniform1i(u.uPlants, vegetation > 0 ? 5 : 2);
-      gl.uniform1f(u.uVegetation, vegetation);
+      if (!bare) {
+        gl.uniform1i(u.uPlants, vegetation > 0 ? 5 : 2);
+        gl.uniform1f(u.uVegetation, vegetation);
+      }
       gl.uniform1f(u.uShore, shore);
       gl.uniform1f(u.uWaveHeight, waves);
       gl.uniform1f(u.uWaveClock, waveClock);
@@ -149,5 +172,6 @@ export function createWaterPass(
     gl.uniform2fv(u.uRipCenter, ripples.center);
     gl.uniform2fv(u.uCausShift, causShift);
     fullscreen();
-  };
+  }
+  return Object.assign(render, { resolveShore });
 }
