@@ -19,7 +19,7 @@ export function createWaterPass(
   fullscreen: () => void,
   ocean: ReturnType<typeof createOcean>,
   ripples: ReturnType<typeof createRipples>,
-  caustics: ReturnType<typeof createCaustics>,
+  getCaustics: () => ReturnType<typeof createCaustics>,
   pebTex: WebGLTexture,
   initialShore: number,
 ) {
@@ -88,6 +88,7 @@ export function createWaterPass(
     const SUNV = sky?.SUNV ?? manual;
     const { w: W, h: H } = hdrRT;
     device.profiler?.pass("Caustics");
+    const caustics = getCaustics();
     const causShift = caustics.render(SUNV, surfRT.t);
 
     device.profiler?.pass("Water");

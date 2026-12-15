@@ -10,6 +10,7 @@ export class RenderLoop {
     >,
     private ready: () => boolean,
     private render: (seconds: number, dt: number) => void,
+    private canSubmit?: () => boolean,
   ) {}
   schedule() {
     if (this.pending === null && this.ready())
@@ -24,6 +25,7 @@ export class RenderLoop {
   private tick = (now: number) => {
     this.pending = null;
     if (!this.ready()) return this.pause();
+    if (this.canSubmit && !this.canSubmit()) return this.schedule();
     this.frameSeconds = Math.max(0, (now - (this.last ?? now)) / 1000);
     const dt = Math.min(0.05, this.frameSeconds);
     this.last = now;

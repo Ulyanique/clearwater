@@ -262,3 +262,31 @@ it("does not allocate a foliage texture for bare dunes", () => {
     gl.createTexture.mock.calls.length,
   );
 });
+it.each(["", "noglare"])(
+  "waits for GPU retirement, then restores full Auto effects: %s",
+  (query) => {
+    const { gl, context } = mock();
+    canvas.getContext = context;
+    const app = start(canvas, "bed", new URLSearchParams(query));
+    image.dispatchEvent(new Event("load"));
+    tick(0);
+    const w = canvas.width;
+    gl.clientWaitSync.mockReturnValueOnce(gl.TIMEOUT_EXPIRED);
+    tick(16);
+    expect(gl.fenceSync).toHaveBeenCalledOnce();
+    tick(32);
+    expect(canvas.width).toBe(w);
+    tick(1032);
+    expect(canvas.width).toBeLessThan(w);
+    for (let i = 1; i <= 130; i++) tick(1032 + i * 10);
+    expect(canvas.width).toBeGreaterThan(w);
+    expect(gl.drawElementsInstanced.mock.calls.at(-1)![1]).toBe(256 * 256 * 6);
+    app.dispose();
+    expect(gl.deleteSync.mock.calls.length).toBe(
+      gl.fenceSync.mock.calls.length,
+    );
+    expect(gl.deleteTexture.mock.calls.length).toBe(
+      gl.createTexture.mock.calls.length,
+    );
+  },
+);

@@ -1,3 +1,4 @@
+import { Startup, frameGate, initialScale } from "../performance/startup";
 import { beds } from "../ui/waterEffects";
 import { shiftWindow } from "../simulation/rippleWindow";
 import { bindCinema } from "../ui/cinema";
@@ -139,9 +140,17 @@ export function start(
       const fullscreen = fullscreenTriangle(gl, scope);
       const ocean = own(createOcean(device, fullscreen));
       const ripples = own(createRipples(device, fullscreen));
-      const caustics = own(
-        createCaustics(device, ocean.L, DEPTH, query.get("quality") === "low"),
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const plan = qualityPlan(query, fixed, dpr);
+      let startup = plan.adaptive ? new Startup() : null;
+      const gate = own(frameGate(gl));
+      let caustics = createCaustics(
+        device,
+        ocean.L,
+        DEPTH,
+        !!startup || query.get("quality") === "low",
       );
+      own({ dispose: () => caustics.dispose() });
       const texture = scope.tex(1024, 1024, gl.SRGB8_ALPHA8, {
         wrap: gl.REPEAT,
         mip: true,
@@ -153,16 +162,20 @@ export function start(
         fullscreen,
         ocean,
         ripples,
-        caustics,
+        () => caustics,
         texture,
         ui.state.shore,
       );
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const plan = qualityPlan(query, fixed, dpr);
-      const pipeline = own(
-        createPost(device, fullscreen, plan.glare, query.get("view")),
+      let pipeline = createPost(
+        device,
+        fullscreen,
+        !startup && plan.glare,
+        query.get("view"),
       );
-      let quality = plan.scale;
+      own({ dispose: () => pipeline.dispose() });
+      let quality = startup
+        ? initialScale(innerWidth, innerHeight, dpr)
+        : plan.scale;
       let hdr = resizeTarget(
         canvas,
         undefined,
@@ -171,17 +184,17 @@ export function start(
         dpr * quality,
         pipeline.resize,
       );
-      function resize() {
+      function resize(force = false) {
         hdr = resizeTarget(
           canvas,
-          hdr,
+          force ? undefined : hdr,
           innerWidth,
           innerHeight,
           dpr * quality,
           pipeline.resize,
         );
       }
-      window.addEventListener("resize", resize, { signal });
+
       let anchor: number[] | undefined;
       let tap = query.get("tap")?.split(",").map(Number);
       const input = own(
@@ -212,6 +225,7 @@ export function start(
           !gl.isContextLost() &&
           (!fixed || rendered < options.frames),
         frame,
+        () => fixed || gate.available(),
       );
       own({ dispose: () => loop.pause() });
       let sampleStart = 0,
@@ -230,6 +244,34 @@ export function start(
         { signal },
       );
       function frame(elapsed: number, dt: number) {
+        // Resize only after the preceding frame has retired. Don't issue
+        // synchronous framebuffer checks behind a slow first draw.
+        if (startup) {
+          const next = startup.sample(loop.frameSeconds, quality, plan.scale);
+          if (next !== quality) {
+            if (next === plan.scale) {
+              startup = null;
+              const full = createCaustics(device, ocean.L, DEPTH);
+              caustics.dispose();
+              caustics = full;
+              if (plan.glare) {
+                const post = createPost(
+                  device,
+                  fullscreen,
+                  true,
+                  query.get("view"),
+                );
+                pipeline.dispose();
+                pipeline = post;
+              }
+            }
+            quality = next;
+            resize(!startup && plan.glare);
+          }
+        } else if (plan.adaptive) {
+          quality = adaptive.sample(dt, quality);
+        }
+        resize();
         const t = options.time ?? elapsed;
         const { state, sky, fov, offset, burst } = cinema.frame(
           loop.frameSeconds,
@@ -337,12 +379,7 @@ export function start(
           window.__frames = ++rendered;
           return;
         }
-        if (!plan.adaptive) return;
-        const next = adaptive.sample(dt, quality);
-        if (next !== quality) {
-          quality = next;
-          resize();
-        }
+        gate.submit();
       }
       loadBed(
         gl,

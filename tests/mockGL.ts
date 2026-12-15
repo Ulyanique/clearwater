@@ -3,6 +3,10 @@ import { createDevice } from "../src";
 export function mock() {
   const gl = {
     RGBA32F: 32,
+    fenceSync: vi.fn(() => ({})),
+    clientWaitSync: vi.fn(() => 1),
+    deleteSync: vi.fn(),
+    TIMEOUT_EXPIRED: 2,
     drawArrays: vi.fn(),
     isContextLost: vi.fn(() => false),
     createVertexArray: vi.fn().mockReturnValue({}),

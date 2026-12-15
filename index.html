@@ -843,6 +843,45 @@ var Clearwater = (() => {
     shaders: () => shaders
   });
 
+  // src/performance/startup.ts
+  function initialScale(width, height, dpr) {
+    return Math.min(0.65, Math.sqrt(25e4 / Math.max(1, width * height)) / dpr);
+  }
+  var Startup = class {
+    constructor() {
+      __publicField(this, "fast", 0);
+    }
+    sample(seconds, scale, goal) {
+      if (seconds <= 0) return scale;
+      if (seconds > 0.024) {
+        this.fast = 0;
+        return seconds > 0.033 ? Math.max(Math.min(0.16, scale), scale * 0.75) : scale;
+      }
+      if (++this.fast < 8) return scale;
+      this.fast = 0;
+      return Math.min(goal, scale * 1.4);
+    }
+  };
+  function frameGate(gl) {
+    let pending = null;
+    function dispose() {
+      if (pending) gl.deleteSync(pending);
+      pending = null;
+    }
+    return {
+      available() {
+        if (!pending) return true;
+        if (gl.clientWaitSync(pending, 0, 0) === gl.TIMEOUT_EXPIRED) return false;
+        dispose();
+        return true;
+      },
+      submit() {
+        pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      },
+      dispose
+    };
+  }
+
   // src/ui/range.ts
   function label(slider, text) {
     slider.setAttribute("aria-valuetext", text);
@@ -1637,10 +1676,11 @@ var Clearwater = (() => {
   // src/loop.ts
   var RenderLoop = class {
     // Unclamped visible time for the sky clock.
-    constructor(scheduler, ready, render) {
+    constructor(scheduler, ready, render, canSubmit) {
       __publicField(this, "scheduler", scheduler);
       __publicField(this, "ready", ready);
       __publicField(this, "render", render);
+      __publicField(this, "canSubmit", canSubmit);
       __publicField(this, "pending", null);
       __publicField(this, "last", null);
       __publicField(this, "elapsed", 0);
@@ -1648,6 +1688,7 @@ var Clearwater = (() => {
       __publicField(this, "tick", (now) => {
         this.pending = null;
         if (!this.ready()) return this.pause();
+        if (this.canSubmit && !this.canSubmit()) return this.schedule();
         this.frameSeconds = Math.max(0, (now - (this.last ?? now)) / 1e3);
         const dt = Math.min(0.05, this.frameSeconds);
         this.last = now;
@@ -3491,7 +3532,7 @@ ${details}` : "");
 
   // src/app/renderer.ts
   var DEPTH = 1.6;
-  function createWaterPass(device, scope, fullscreen, ocean, ripples, caustics, pebTex, initialShore) {
+  function createWaterPass(device, scope, fullscreen, ocean, ripples, getCaustics, pebTex, initialShore) {
     const { gl, bindT, target } = device;
     const { surfRT, L: L2 } = ocean;
     const cache = {};
@@ -3542,6 +3583,7 @@ ${details}` : "");
       const SUNV = sky?.SUNV ?? manual;
       const { w: W, h: H } = hdrRT;
       device.profiler?.pass("Caustics");
+      const caustics = getCaustics();
       const causShift = caustics.render(SUNV, surfRT.t);
       device.profiler?.pass("Water");
       target(hdrRT);
@@ -3698,10 +3740,10 @@ ${details}` : "");
     function initialize() {
       const { signal: signal2, own, dispose } = lifecycle();
       try {
-        let resize2 = function() {
+        let resize2 = function(force = false) {
           hdr = resizeTarget(
             canvas,
-            hdr,
+            force ? void 0 : hdr,
             innerWidth,
             innerHeight,
             dpr * quality,
@@ -3712,6 +3754,32 @@ ${details}` : "");
           loop.pause();
           input.cancel();
         }, frame2 = function(elapsed, dt) {
+          if (startup) {
+            const next = startup.sample(loop.frameSeconds, quality, plan.scale);
+            if (next !== quality) {
+              if (next === plan.scale) {
+                startup = null;
+                const full = createCaustics(device, ocean.L, DEPTH);
+                caustics.dispose();
+                caustics = full;
+                if (plan.glare) {
+                  const post = createPost(
+                    device,
+                    fullscreen,
+                    true,
+                    query.get("view")
+                  );
+                  pipeline.dispose();
+                  pipeline = post;
+                }
+              }
+              quality = next;
+              resize2(!startup && plan.glare);
+            }
+          } else if (plan.adaptive) {
+            quality = adaptive.sample(dt, quality);
+          }
+          resize2();
           const t = options.time ?? elapsed;
           const { state, sky, fov, offset, burst } = cinema.frame(
             loop.frameSeconds,
@@ -3815,12 +3883,7 @@ ${details}` : "");
             window.__frames = ++rendered;
             return;
           }
-          if (!plan.adaptive) return;
-          const next = adaptive.sample(dt, quality);
-          if (next !== quality) {
-            quality = next;
-            resize2();
-          }
+          gate.submit();
         };
         var resize = resize2, pause = pause2, frame = frame2;
         const device = createDevice(canvas, fixed, query.has("debug")), { gl } = device;
@@ -3830,9 +3893,17 @@ ${details}` : "");
         const fullscreen = fullscreenTriangle(gl, scope);
         const ocean = own(createOcean(device, fullscreen));
         const ripples = own(createRipples(device, fullscreen));
-        const caustics = own(
-          createCaustics(device, ocean.L, DEPTH, query.get("quality") === "low")
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const plan = qualityPlan(query, fixed, dpr);
+        let startup = plan.adaptive ? new Startup() : null;
+        const gate = own(frameGate(gl));
+        let caustics = createCaustics(
+          device,
+          ocean.L,
+          DEPTH,
+          !!startup || query.get("quality") === "low"
         );
+        own({ dispose: () => caustics.dispose() });
         const texture = scope.tex(1024, 1024, gl.SRGB8_ALPHA8, {
           wrap: gl.REPEAT,
           mip: true,
@@ -3844,16 +3915,18 @@ ${details}` : "");
           fullscreen,
           ocean,
           ripples,
-          caustics,
+          () => caustics,
           texture,
           ui.state.shore
         );
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const plan = qualityPlan(query, fixed, dpr);
-        const pipeline = own(
-          createPost(device, fullscreen, plan.glare, query.get("view"))
+        let pipeline = createPost(
+          device,
+          fullscreen,
+          !startup && plan.glare,
+          query.get("view")
         );
-        let quality = plan.scale;
+        own({ dispose: () => pipeline.dispose() });
+        let quality = startup ? initialScale(innerWidth, innerHeight, dpr) : plan.scale;
         let hdr = resizeTarget(
           canvas,
           void 0,
@@ -3862,7 +3935,6 @@ ${details}` : "");
           dpr * quality,
           pipeline.resize
         );
-        window.addEventListener("resize", resize2, { signal: signal2 });
         let anchor;
         let tap = query.get("tap")?.split(",").map(Number);
         const input = own(
@@ -3887,7 +3959,8 @@ ${details}` : "");
         const loop = new RenderLoop(
           window,
           () => ready && !signal2.aborted && !document.hidden && !gl.isContextLost() && (!fixed || rendered < options.frames),
-          frame2
+          frame2,
+          () => fixed || gate.available()
         );
         own({ dispose: () => loop.pause() });
         let sampleStart = 0, intervals = 0;
