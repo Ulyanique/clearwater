@@ -1,3 +1,4 @@
+import { loadingScreen } from "../ui/loading";
 import { Startup, frameGate, initialScale } from "../performance/startup";
 import { beds } from "../ui/waterEffects";
 import { shiftWindow } from "../simulation/rippleWindow";
@@ -41,6 +42,7 @@ export function start(
     fixed = options.time !== null;
   const app = lifecycle();
   const { signal } = app;
+  const loading = loadingScreen(fixed, signal);
   const ui = app.own(mountUI(fixed, query.has("debug"), query));
   const sound = app.own(bindSound(ui.panel, signal));
   const cam = { yaw: options.yaw, pitch: options.pitch, vy: 0, vp: 0, h: 1.55 };
@@ -146,13 +148,15 @@ export function start(
     },
     { signal },
   );
-  try {
-    session = initialize();
-  } catch (error) {
-    ui.fail(String(error));
-    app.dispose();
-    throw error;
-  }
+  if (loading) loading.begin(restart);
+  else
+    try {
+      session = initialize();
+    } catch (error) {
+      ui.fail(String(error));
+      app.dispose();
+      throw error;
+    }
   return {
     dispose: app.dispose,
     get state() {
@@ -266,7 +270,12 @@ export function start(
           !gl.isContextLost() &&
           (!fixed || rendered < options.frames),
         frame,
-        () => fixed || gate.available(),
+        () => {
+          if (fixed) return true;
+          if (!gate.available()) return false;
+          if (rendered === 1) loading?.finish();
+          return true;
+        },
       );
       own({ dispose: () => loop.pause() });
       let sampleStart = 0,
@@ -427,14 +436,17 @@ export function start(
           window.__frames = ++rendered;
           return;
         }
+        rendered++;
         gate.submit();
       }
+      loading?.stage("Loading seabed textures…");
       loadBed(
         gl,
         texture,
         bed,
         signal,
         () => {
+          loading?.stage("Rendering first frame…");
           ready = true;
           loop.schedule();
         },

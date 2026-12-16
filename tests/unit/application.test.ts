@@ -437,3 +437,33 @@ it("clamps Lagoon optics from the URL and ignores nonfinite values", () => {
     );
   app.dispose();
 });
+it("paints before initialization and keeps the loader until the first fence retires", () => {
+  document.body.insertAdjacentHTML(
+    "beforeend",
+    '<div id="loading"><span id="stage"></span></div>',
+  );
+  const loader = document.getElementById("loading")!;
+  const { gl, context } = mock();
+  canvas.getContext = context;
+  const app = start(canvas, "bed", new URLSearchParams("safe&quality=low"));
+  tick(1);
+  expect(context).not.toHaveBeenCalled();
+  tick(2);
+  expect(loader.textContent).toContain("seabed");
+  image.dispatchEvent(new Event("load"));
+  expect(loader.textContent).toContain("first frame");
+  tick(3);
+  gl.clientWaitSync.mockReturnValueOnce(gl.TIMEOUT_EXPIRED);
+  tick(4);
+  expect(loader.classList.contains("done")).toBe(false);
+  tick(5);
+  expect(loader.classList.contains("done")).toBe(true);
+  app.dispose();
+});
+it("skips the loader for deterministic frames", () => {
+  document.body.insertAdjacentHTML("beforeend", '<div id="loading"></div>');
+  canvas.getContext = mock().context;
+  const app = start(canvas, "bed", new URLSearchParams("t=0&noglare"));
+  expect(document.getElementById("loading")!.hidden).toBe(true);
+  app.dispose();
+});

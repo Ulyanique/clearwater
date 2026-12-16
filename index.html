@@ -415,10 +415,135 @@ body.idle canvas {
 #display #applyShader {
   background: #58c6b336;
 }
+#loading {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  background: radial-gradient(
+    ellipse at 50% 39%,
+    #176869 0%,
+    #0b393f 43%,
+    #041821 100%
+  );
+  color: #effffb;
+  font:
+    14px/1.5 system-ui,
+    sans-serif;
+  transition:
+    opacity 0.48s ease,
+    visibility 0.48s;
+}
+#loading[hidden] {
+  display: none;
+}
+#loading.done {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.pool {
+  position: relative;
+  width: 154px;
+  height: 76px;
+  margin-bottom: 16px;
+  transform: scaleY(0.52);
+}
+.pool i,
+.pool:after {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+.pool:after {
+  content: "";
+  width: 11px;
+  height: 11px;
+  background: #cfffee;
+  box-shadow: 0 0 20px 6px #81ffe994;
+}
+.pool i {
+  width: 150px;
+  height: 150px;
+  border: 1.5px solid #a5fce6;
+  animation: rings 3s ease-out infinite;
+}
+.pool i:nth-child(2) {
+  animation-delay: -1s;
+}
+.pool i:nth-child(3) {
+  animation-delay: -2s;
+}
+@keyframes rings {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.06);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.2);
+  }
+}
+.loadTitle {
+  font-size: clamp(24px, 5vw, 34px);
+  font-weight: 300;
+  letter-spacing: 0.12em;
+  padding-left: 0.12em;
+}
+#stage {
+  color: #bae1dc;
+  margin-top: 9px;
+}
+#safeStart {
+  position: absolute;
+  top: calc(50% + 116px);
+  color: #b7ece5;
+  text-underline-offset: 4px;
+  animation: offerSafe 0.3s 8s backwards;
+}
+@keyframes offerSafe {
+  from {
+    visibility: hidden;
+    opacity: 0;
+  }
+  to {
+    visibility: visible;
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #loading {
+    transition: none;
+  }
+  .pool i {
+    animation: none;
+    opacity: 0.5;
+  }
+  .pool i:nth-child(2) {
+    width: 90px;
+    height: 90px;
+  }
+  .pool i:nth-child(3) {
+    width: 46px;
+    height: 46px;
+  }
+}
 </style>
   </head>
   <body>
     <canvas id="c"></canvas>
+    <div id="loading">
+      <div class="pool" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="loadTitle">Clearwater</div>
+      <div id="stage" role="status">Preparing scene…</div>
+      <a id="safeStart" href="?safe&quality=low&noglare&caustics=eco"
+        >Restart in Safe mode</a
+      >
+    </div>
     <details id="scene" hidden>
   <summary>
     <svg
@@ -937,6 +1062,41 @@ var Clearwater = (() => {
     app: () => app,
     shaders: () => shaders
   });
+
+  // src/ui/loading.ts
+  function loadingScreen(fixed, signal) {
+    const root = document.getElementById("loading");
+    if (!root) return;
+    if (fixed) {
+      root.hidden = true;
+      return;
+    }
+    const text = root.querySelector("#stage");
+    let task = 0;
+    function finish() {
+      root.classList.add("done");
+    }
+    signal.addEventListener(
+      "abort",
+      () => {
+        window.cancelAnimationFrame(task);
+        finish();
+      },
+      { once: true }
+    );
+    return {
+      begin(start2) {
+        task = window.requestAnimationFrame(() => {
+          text.textContent = "Preparing water shaders\u2026";
+          task = window.requestAnimationFrame(start2);
+        });
+      },
+      stage(message) {
+        text.textContent = message;
+      },
+      finish
+    };
+  }
 
   // src/performance/startup.ts
   function initialScale(width, height, dpr) {
@@ -3468,6 +3628,7 @@ const int HALF_GRID = GRID_SIZE / 2;
       hint.classList.add("off");
     }
     function fail(message) {
+      document.getElementById("loading")?.classList.add("done");
       error.hidden = false;
       error.textContent += message + "\n";
     }
@@ -3875,6 +4036,7 @@ ${details}` : "");
     const options = readOptions(query), fixed = options.time !== null;
     const app2 = lifecycle();
     const { signal } = app2;
+    const loading = loadingScreen(fixed, signal);
     const ui = app2.own(mountUI(fixed, query.has("debug"), query));
     const sound = app2.own(bindSound(ui.panel, signal));
     const cam = { yaw: options.yaw, pitch: options.pitch, vy: 0, vp: 0, h: 1.55 };
@@ -3978,13 +4140,15 @@ ${details}` : "");
       },
       { signal }
     );
-    try {
-      session = initialize();
-    } catch (error) {
-      ui.fail(String(error));
-      app2.dispose();
-      throw error;
-    }
+    if (loading) loading.begin(restart);
+    else
+      try {
+        session = initialize();
+      } catch (error) {
+        ui.fail(String(error));
+        app2.dispose();
+        throw error;
+      }
     return {
       dispose: app2.dispose,
       get state() {
@@ -4144,6 +4308,7 @@ ${details}` : "");
             window.__frames = ++rendered;
             return;
           }
+          rendered++;
           gate.submit();
         };
         var resize = resize2, pause = pause2, frame = frame2;
@@ -4225,7 +4390,12 @@ ${details}` : "");
           window,
           () => ready && !signal2.aborted && !document.hidden && !gl.isContextLost() && (!fixed || rendered < options.frames),
           frame2,
-          () => fixed || gate.available()
+          () => {
+            if (fixed) return true;
+            if (!gate.available()) return false;
+            if (rendered === 1) loading?.finish();
+            return true;
+          }
         );
         own({ dispose: () => loop.pause() });
         let sampleStart = 0, intervals = 0;
@@ -4237,12 +4407,14 @@ ${details}` : "");
           },
           { signal: signal2 }
         );
+        loading?.stage("Loading seabed textures\u2026");
         loadBed(
           gl,
           texture,
           bed,
           signal2,
           () => {
+            loading?.stage("Rendering first frame\u2026");
             ready = true;
             loop.schedule();
           },

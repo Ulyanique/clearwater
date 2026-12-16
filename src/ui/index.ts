@@ -17,6 +17,7 @@ export function mountUI(
     hint.classList.add("off");
   }
   function fail(message: string) {
+    document.getElementById("loading")?.classList.add("done");
     error.hidden = false;
     error.textContent += message + "\n";
   }

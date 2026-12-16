@@ -399,3 +399,120 @@ body.idle canvas {
 #display #applyShader {
   background: #58c6b336;
 }
+#loading {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  background: radial-gradient(
+    ellipse at 50% 39%,
+    #176869 0%,
+    #0b393f 43%,
+    #041821 100%
+  );
+  color: #effffb;
+  font:
+    14px/1.5 system-ui,
+    sans-serif;
+  transition:
+    opacity 0.48s ease,
+    visibility 0.48s;
+}
+#loading[hidden] {
+  display: none;
+}
+#loading.done {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.pool {
+  position: relative;
+  width: 154px;
+  height: 76px;
+  margin-bottom: 16px;
+  transform: scaleY(0.52);
+}
+.pool i,
+.pool:after {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+.pool:after {
+  content: "";
+  width: 11px;
+  height: 11px;
+  background: #cfffee;
+  box-shadow: 0 0 20px 6px #81ffe994;
+}
+.pool i {
+  width: 150px;
+  height: 150px;
+  border: 1.5px solid #a5fce6;
+  animation: rings 3s ease-out infinite;
+}
+.pool i:nth-child(2) {
+  animation-delay: -1s;
+}
+.pool i:nth-child(3) {
+  animation-delay: -2s;
+}
+@keyframes rings {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.06);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.2);
+  }
+}
+.loadTitle {
+  font-size: clamp(24px, 5vw, 34px);
+  font-weight: 300;
+  letter-spacing: 0.12em;
+  padding-left: 0.12em;
+}
+#stage {
+  color: #bae1dc;
+  margin-top: 9px;
+}
+#safeStart {
+  position: absolute;
+  top: calc(50% + 116px);
+  color: #b7ece5;
+  text-underline-offset: 4px;
+  animation: offerSafe 0.3s 8s backwards;
+}
+@keyframes offerSafe {
+  from {
+    visibility: hidden;
+    opacity: 0;
+  }
+  to {
+    visibility: visible;
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #loading {
+    transition: none;
+  }
+  .pool i {
+    animation: none;
+    opacity: 0.5;
+  }
+  .pool i:nth-child(2) {
+    width: 90px;
+    height: 90px;
+  }
+  .pool i:nth-child(3) {
+    width: 46px;
+    height: 46px;
+  }
+}

@@ -456,3 +456,28 @@ test("reference: Lagoon reef", async ({ page }) => {
     timeout: 30000,
   });
 });
+test("loader offers Safe mode while the first GPU frame is pending", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const proto = WebGL2RenderingContext.prototype;
+    const wait = proto.clientWaitSync;
+    proto.clientWaitSync = function (...args) {
+      return document.body.dataset.resume
+        ? wait.apply(this, args)
+        : this.TIMEOUT_EXPIRED;
+    };
+  });
+  await page.goto(url + "?lagoon&quality=low");
+  await expect(page.locator("#stage")).toHaveText("Rendering first frame…");
+  await expect(page.locator("#loading")).toBeVisible();
+  await expect(page.locator("#safeStart")).toHaveAttribute(
+    "href",
+    /safe.*quality=low/,
+  );
+  await page.evaluate(() => {
+    document.body.dataset.resume = "1";
+  });
+  await expect(page.locator("#loading")).toBeHidden({ timeout: 30000 });
+  await expect(page.locator("#err")).toBeHidden();
+});
