@@ -18,6 +18,7 @@ test("clean builds reproduce the committed output, including after an invalid ed
   try {
     const expected = readFileSync("index.html", "utf8");
     cpSync("src", join(dir, "src"), { recursive: true });
+    cpSync("tsconfig.json", join(dir, "tsconfig.json"));
     process.chdir(dir);
     const errors = [];
     const page = preview(build, (e) => errors.push(e));
@@ -38,6 +39,12 @@ test("clean builds reproduce the committed output, including after an invalid ed
     );
     assert.equal(page.refresh(), true);
     assert.match(page.html, /<title>Preview /);
+    const worker = readFileSync("src/workerEntry.ts", "utf8");
+    writeFileSync("src/workerEntry.ts", worker + '\nimport "./ui/actions";');
+    assert.throws(
+      () => build(),
+      /Worker dependency on main thread: src\/ui\/actions/,
+    );
   } finally {
     process.chdir(root);
     rmSync(dir, { recursive: true, force: true });

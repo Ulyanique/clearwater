@@ -392,3 +392,13 @@ it("keeps coastal vegetation separate from underwater grass and accepts a bare s
   document.querySelector("form")!.reset();
   expect(ui.state.vegetation).toBe(0.72);
 });
+it("binds Lagoon presets by name and supplies plain numeric uniforms even if controls move", () => {
+  ui.dispose();
+  const panel = get("optics");
+  panel.prepend(get("Reef").parentElement!);
+  ui = mountUI(false, false);
+  get("deepBlue").click();
+  expect(ui.optics.find((x) => x.name === "uMirror")?.value).toBe(1.5);
+  expect(ui.optics.find((x) => x.name === "uReef")?.value).toBe(0);
+  expect(structuredClone(ui.optics)).toEqual(ui.optics);
+});

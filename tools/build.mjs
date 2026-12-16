@@ -2,8 +2,10 @@ import { buildSync } from "esbuild";
 import { readFileSync, writeFileSync } from "node:fs";
 const read = (file) => readFileSync(file, "utf8");
 export function build(check = false) {
-  const bundle = (entry = "src/main.ts") =>
-    buildSync({
+  const bundle = (entry = "src/main.ts") => {
+    const result = buildSync({
+      metafile: true,
+      absWorkingDir: process.cwd(),
       entryPoints: [entry],
       bundle: true,
       loader: {
@@ -16,7 +18,19 @@ export function build(check = false) {
       globalName: "Clearwater",
       write: false,
       target: "es2020",
-    }).outputFiles[0].text;
+    });
+    if (entry === "src/workerEntry.ts") {
+      for (const path of Object.keys(result.metafile.inputs)) {
+        if (
+          /^src\/(ui\/|audio\/|input\.ts$|app\/(application|workerClient)\.ts$)/.test(
+            path,
+          )
+        )
+          throw Error(`Worker dependency on main thread: ${path}`);
+      }
+    }
+    return result.outputFiles[0].text;
+  };
   const source = bundle();
   const worker = bundle("src/workerEntry.ts").replaceAll(
     "</script",

@@ -12,7 +12,8 @@ import {
 } from "../index";
 import { lifecycle } from "./lifecycle";
 import { loadBed } from "../webgl/textureLoader";
-import { createEngine, type Output, type Frame } from "./engine";
+import { createEngine } from "./engine";
+import type { Output, Frame } from "./contracts";
 import { startWorker } from "./workerClient";
 declare global {
   interface Window {
@@ -192,9 +193,7 @@ export function start(
           (document.getElementById("boulders") as HTMLInputElement).disabled =
             !rocks;
         },
-        optics: Array.from(
-          document.querySelectorAll<HTMLInputElement>("#optics input"),
-        ),
+        optics: ui.optics,
         stats(ms, w, h, q, details) {
           const thread = remote ? "Worker" : "Main";
           const cap = limit && !fixed ? limit + " FPS" : "uncapped";
@@ -297,7 +296,6 @@ export function start(
           state,
           sky,
           fov,
-          offset,
           burst,
           basis,
           t,

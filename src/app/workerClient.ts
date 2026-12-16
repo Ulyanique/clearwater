@@ -1,4 +1,4 @@
-import type { Frame, Settings, Output } from "./engine";
+import type { Frame, Settings, Output } from "./contracts";
 export type Reply =
   | { type: "ready" }
   | { type: "status"; message: string; rocks: boolean }

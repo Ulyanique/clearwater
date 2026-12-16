@@ -1,4 +1,5 @@
-import { createEngine, type Frame, type Settings } from "./engine";
+import { createEngine } from "./engine";
+import type { Frame, Settings } from "./contracts";
 import { lifecycle } from "./lifecycle";
 import type { Reply } from "./workerClient";
 export function workerRenderer(

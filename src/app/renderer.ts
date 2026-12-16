@@ -1,5 +1,6 @@
-import { atlasWidth, atlasHeight, growCoast } from "../simulation/vegetation";
-import { beds } from "../ui/waterEffects";
+import type { Output, Frame, WaterState } from "./contracts";
+import { plantAtlas } from "../webgl/plantAtlas";
+import { beds } from "../simulation/seabeds";
 import type { WeatherFrame } from "../simulation/weather";
 import type {
   cameraBasis,
@@ -7,10 +8,9 @@ import type {
   createCaustics,
   createRipples,
   createOcean,
-  mountUI,
 } from "../index";
 import type { resourceScope } from "../webgl/resources";
-import { shaders, bareCoast, compactWater, lagoonWater } from "../shaders";
+import { waterPrograms } from "./waterPrograms";
 export const DEPTH = 1.6;
 type Device = ReturnType<typeof createDevice>;
 export function createWaterPass(
@@ -24,122 +24,21 @@ export function createWaterPass(
   initialShore: number,
   initialVegetation: number,
   mode: string,
-  output: Pick<import("./engine").Output, "status" | "optics">,
+  output: Pick<Output, "status" | "optics">,
 ) {
   const { gl, bindT, target } = device;
   const { surfRT, L } = ocean;
-  // Specialize away terrain searches for open water. Compile the alternate
-  // program only if the user crosses the shoreline toggle during this session.
-  const cache: Partial<
-    Record<"water" | "coast" | "sand", ReturnType<typeof scope.prog>>
-  > = {};
-  const failed = new Set<string>();
-  const completion =
-    mode === "full"
-      ? gl.getExtension("KHR_parallel_shader_compile")?.COMPLETION_STATUS_KHR
-      : undefined;
-  type Key = keyof typeof cache;
-  let pending: { key: Key; job: ReturnType<typeof scope.link> } | undefined;
-
-  function fail(key: Key, error: unknown) {
-    if (gl.isContextLost()) throw error;
-    console.warn("Shader unavailable: " + key, error);
-    failed.add(key);
-    if (key === "water") mode = "safe";
-  }
-  function prepare(shore: number, vegetation: number) {
-    if (pending) {
-      const { job, key } = pending;
-      if (!gl.getProgramParameter(job.p, completion!)) return false;
-      pending = undefined;
-      try {
-        cache[key] = job.finish();
-      } catch (error) {
-        job.dispose();
-        fail(key, error);
-      }
-    }
-    if (mode === "lagoon" && !cache.water) {
-      try {
-        cache.water = scope.prog(...lagoonWater);
-      } catch (error) {
-        fail("water", error);
-      }
-    }
-    if (mode === "full") {
-      for (const key of ["coast", "sand", "water"] as const) {
-        if (
-          (key !== "water" && shore <= 0) ||
-          (key === "coast" && vegetation <= 0) ||
-          failed.has(key)
-        )
-          continue;
-        const variant = key === "sand" ? bareCoast : shaders[key];
-        try {
-          if (!cache[key] && completion !== undefined) {
-            pending = { key, job: scope.link(...variant) };
-            output.status("Preparing Full · " + variant[2] + "…", false);
-            return false;
-          }
-          cache[key] ??= scope.prog(...variant);
-          break;
-        } catch (error) {
-          fail(key, error);
-        }
-      }
-    }
-    if (mode === "safe") cache.water ??= scope.prog(...compactWater);
-    return true;
-  }
-  function program(shore: number, vegetation: number) {
-    if (shore > 0 && mode === "full")
-      return (
-        (vegetation > 0 ? cache.coast : undefined) ?? cache.sand ?? cache.water!
-      );
-    return cache.water!;
-  }
-  function resolveShore(shore: number, vegetation: number) {
-    return program(shore, vegetation) === cache.water ? 0 : shore;
-  }
-  let atlas: WebGLTexture | undefined;
-  function plants() {
-    if (!atlas) {
-      atlas = scope.tex(atlasWidth, atlasHeight, gl.SRGB8_ALPHA8, {
-        mip: true,
-      });
-      gl.texSubImage2D(
-        gl.TEXTURE_2D,
-        0,
-        0,
-        0,
-        atlasWidth,
-        atlasHeight,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        growCoast(),
-      );
-      gl.generateMipmap(gl.TEXTURE_2D);
-    }
-    return atlas;
-  }
-
+  const programs = waterPrograms(
+    gl,
+    scope,
+    mode,
+    initialShore,
+    initialVegetation,
+    output.status,
+  );
+  const { ready, resolveShore, supportsRocks, program } = programs;
+  const plants = plantAtlas(gl, scope);
   const { optics } = output;
-  const supportsRocks = () => mode === "full";
-  let active = "";
-  function ready(shore: number, vegetation: number) {
-    if (!prepare(shore, vegetation)) {
-      active = "";
-      return false;
-    }
-    if (active !== mode) {
-      active = mode;
-      output.status("Active: " + mode, supportsRocks());
-    }
-    return true;
-  }
-  // Start asynchronous work only after framebuffer allocation and uploads;
-  // synchronous WebGL queries queued behind linkProgram can otherwise stall.
-  if (completion === undefined) ready(initialShore, initialVegetation);
   function render(
     hdrRT: ReturnType<Device["rt"]>,
     B: ReturnType<typeof cameraBasis>,
@@ -160,8 +59,8 @@ export function createWaterPass(
       bubbles,
       particles,
       rays,
-    }: ReturnType<typeof mountUI>["state"],
-    sky: ReturnType<ReturnType<typeof mountUI>["daylight"]>,
+    }: WaterState,
+    sky: Frame["sky"],
     weather: WeatherFrame,
     quality: number,
     fov: number,
@@ -169,7 +68,7 @@ export function createWaterPass(
     waveClock: number,
   ) {
     const pMain = program(shore, vegetation);
-    const bare = pMain !== cache.coast;
+    const bare = !programs.hasPlants(pMain);
     const SUNV = sky?.SUNV ?? manual;
     const { w: W, h: H } = hdrRT;
     device.profiler?.pass("Caustics");
@@ -187,9 +86,8 @@ export function createWaterPass(
     bindT(3, ripples.texture);
     bindT(4, ripples.field);
     const u = pMain.u;
-    if (mode === "lagoon")
-      for (const input of optics)
-        gl.uniform1f(u["u" + input.id], input.valueAsNumber / 100);
+    if (programs.isLagoon())
+      for (const input of optics) gl.uniform1f(u[input.name], input.value);
     gl.uniform1i(u.uField, 4);
     gl.uniform1i(u.uBed, beds.indexOf(seabed));
     gl.uniform1f(u.uEntry, burst);

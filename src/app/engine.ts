@@ -1,55 +1,23 @@
 import { FrameHistory } from "../performance/pacing";
 import { Startup, frameGate, initialScale } from "../performance/startup";
-import { beds } from "../ui/waterEffects";
+import { beds } from "../simulation/seabeds";
 import { shiftWindow } from "../simulation/rippleWindow";
 import { WeatherMotion } from "../simulation/weather";
 import { qualityPlan } from "../performance/quality";
-import {
-  createDevice,
-  createOcean,
-  createPost,
-  createRipples,
-  createCaustics,
-  readOptions,
-  cameraBasis,
-  projectDrop,
-  AdaptiveQuality,
-  glareInterval,
-  mountUI,
-} from "../index";
+import { createDevice } from "../webgl/context";
+import { createOcean } from "../simulation/ocean";
+import { createRipples } from "../simulation/ripples";
+import { projectDrop } from "../simulation/projectDrop";
+import { createCaustics } from "../lighting/caustics";
+import { createPost, glareInterval } from "../postprocessing/pipeline";
+import { AdaptiveQuality } from "../loop";
+import { readOptions } from "../options";
 import { lifecycle } from "./lifecycle";
 import { resizeTarget } from "./resize";
 import { resourceScope } from "../webgl/resources";
 import { fullscreenTriangle } from "../webgl/fullscreen";
 import { createWaterPass, DEPTH } from "./renderer";
-import type { bindCinema } from "../ui/cinema";
-import type { SoundFrame } from "../audio/soundscape";
-export type Settings = {
-  query: string;
-  mode: string;
-  shore: number;
-  vegetation: number;
-  dpr: number;
-  width: number;
-  height: number;
-};
-export type Frame = ReturnType<ReturnType<typeof bindCinema>["frame"]> & {
-  basis: ReturnType<typeof cameraBasis>;
-  tap?: number[];
-  anchor?: number[];
-  t: number;
-  dt: number;
-  seconds: number;
-  workSeconds: number;
-  width: number;
-  height: number;
-};
-export type Output = {
-  status: (message: string, rocks: boolean) => void;
-  optics: ReadonlyArray<{ id: string; valueAsNumber: number }>;
-  sound: (data: SoundFrame) => void;
-  stats: ReturnType<typeof mountUI>["stats"];
-};
+import type { Frame, Settings, Output } from "./contracts";
 // Same simulation and passes for the foreground and worker. No DOM reads.
 export function createEngine(
   canvas: HTMLCanvasElement | OffscreenCanvas,

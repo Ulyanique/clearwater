@@ -1109,18 +1109,7 @@ var Clearwater = (() => {
     };
   }
 
-  // src/ui/waterEffects.ts
-  var defaults = {
-    shore: 0,
-    vegetation: 72,
-    boulders: 0,
-    grass: 0,
-    leaves: 0,
-    bubbles: 0,
-    particles: 100,
-    rays: 0
-  };
-  var keys = Object.keys(defaults);
+  // src/simulation/seabeds.ts
   var beds = ["mixed", "sand", "river", "rock"];
 
   // src/simulation/rippleWindow.ts
@@ -1195,58 +1184,6 @@ var Clearwater = (() => {
       glare: name !== "low" && !query.has("noglare")
     };
   }
-
-  // src/options.ts
-  function readOptions(query) {
-    function numeric(key) {
-      const raw = query.get(key)?.trim();
-      return raw && Number.isFinite(Number(raw)) ? Number(raw) : null;
-    }
-    const frames = numeric("frames") ?? 4;
-    return {
-      time: numeric("t"),
-      frames: Number.isSafeInteger(frames) && frames > 0 ? frames : 4,
-      yaw: numeric("yaw") ?? 0,
-      pitch: numeric("pitch") ?? -0.72
-    };
-  }
-
-  // src/input.ts
-  function projectDrop(nx, ny, B, fov, aspect, center, size) {
-    const tf = Math.tan(fov / 2);
-    const d = B.f.map((x, i) => x + nx * aspect * tf * B.r[i] + ny * tf * B.u[i]);
-    if (B.pos[1] < 0 ? d[1] <= 0.01 : !(d[1] < -0.01)) return null;
-    const t = -B.pos[1] / d[1];
-    const u = (B.pos[0] + d[0] * t - center[0]) / size + 0.5;
-    const v = (B.pos[2] + d[2] * t - center[1]) / size + 0.5;
-    if (u < 0.05 || u > 0.95 || v < 0.05 || v > 0.95) return null;
-    return [u, v, 0.022, 0.07];
-  }
-
-  // src/loop.ts
-  var AdaptiveQuality = class {
-    constructor() {
-      __publicField(this, "frames", 0);
-      __publicField(this, "averageMs", 16);
-      __publicField(this, "stalls", 0);
-    }
-    sample(dt, quality) {
-      this.stalls = dt >= 0.08 ? this.stalls + 1 : 0;
-      if (this.stalls >= 3) {
-        this.stalls = 0;
-        this.frames = 0;
-        this.averageMs = 16;
-        return Math.max(0.42, quality * 0.75);
-      }
-      this.averageMs = this.averageMs * 0.95 + Math.min(dt, 0.05) * 1e3 * 0.05;
-      if (++this.frames <= 90) return quality;
-      let next = quality;
-      if (this.averageMs > 21) next = Math.max(0.42, quality * 0.87);
-      else if (this.averageMs < 14.5) next = Math.min(1, quality * 1.06);
-      if (next !== quality) this.frames = 0;
-      return next;
-    }
-  };
 
   // src/performance/profiler.ts
   var passes = [
@@ -1354,12 +1291,12 @@ var Clearwater = (() => {
       gl.compileShader(shader);
       return shader;
     }
-    function validate(shader, src, label2) {
+    function validate(shader, src, label) {
       if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
         const log = gl.getShaderInfoLog(shader) || (gl.isContextLost() ? "Graphics context lost" : "Compilation failed (no driver log)");
         const line = Number(/ERROR: \d+:(\d+)/.exec(log)?.[1]);
         const excerpt = line ? src.split("\n").map((text, i) => `${i + 1}  ${text}`).slice(Math.max(0, line - 4), line + 2).join("\n") : "";
-        throw Error(`Shader ${label2}: ${log}
+        throw Error(`Shader ${label}: ${log}
 ${excerpt}`);
       }
     }
@@ -1941,6 +1878,18 @@ const int HALF_GRID = GRID_SIZE / 2;
     }
   }
 
+  // src/simulation/projectDrop.ts
+  function projectDrop(nx, ny, B, fov, aspect, center, size) {
+    const tf = Math.tan(fov / 2);
+    const d = B.f.map((x, i) => x + nx * aspect * tf * B.r[i] + ny * tf * B.u[i]);
+    if (B.pos[1] < 0 ? d[1] <= 0.01 : !(d[1] < -0.01)) return null;
+    const t = -B.pos[1] / d[1];
+    const u = (B.pos[0] + d[0] * t - center[0]) / size + 0.5;
+    const v = (B.pos[2] + d[2] * t - center[1]) / size + 0.5;
+    if (u < 0.05 || u > 0.95 || v < 0.05 || v > 0.95) return null;
+    return [u, v, 0.022, 0.07];
+  }
+
   // src/lighting/causticsGeometry.ts
   function buildGrid(G) {
     const v = new Float32Array((G + 1) * (G + 1) * 2);
@@ -2472,6 +2421,46 @@ const int HALF_GRID = GRID_SIZE / 2;
     }
   }
 
+  // src/loop.ts
+  var AdaptiveQuality = class {
+    constructor() {
+      __publicField(this, "frames", 0);
+      __publicField(this, "averageMs", 16);
+      __publicField(this, "stalls", 0);
+    }
+    sample(dt, quality) {
+      this.stalls = dt >= 0.08 ? this.stalls + 1 : 0;
+      if (this.stalls >= 3) {
+        this.stalls = 0;
+        this.frames = 0;
+        this.averageMs = 16;
+        return Math.max(0.42, quality * 0.75);
+      }
+      this.averageMs = this.averageMs * 0.95 + Math.min(dt, 0.05) * 1e3 * 0.05;
+      if (++this.frames <= 90) return quality;
+      let next = quality;
+      if (this.averageMs > 21) next = Math.max(0.42, quality * 0.87);
+      else if (this.averageMs < 14.5) next = Math.min(1, quality * 1.06);
+      if (next !== quality) this.frames = 0;
+      return next;
+    }
+  };
+
+  // src/options.ts
+  function readOptions(query) {
+    function numeric(key) {
+      const raw = query.get(key)?.trim();
+      return raw && Number.isFinite(Number(raw)) ? Number(raw) : null;
+    }
+    const frames = numeric("frames") ?? 4;
+    return {
+      time: numeric("t"),
+      frames: Number.isSafeInteger(frames) && frames > 0 ? frames : 4,
+      yaw: numeric("yaw") ?? 0,
+      pitch: numeric("pitch") ?? -0.72
+    };
+  }
+
   // src/app/resize.ts
   function resizeTarget(canvas, current, width, height, scale, allocate2) {
     const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
@@ -2598,11 +2587,33 @@ const int HALF_GRID = GRID_SIZE / 2;
     return new Uint8Array(pixels.buffer);
   }
 
-  // src/app/renderer.ts
-  var DEPTH = 1.6;
-  function createWaterPass(device, scope, fullscreen, ocean, ripples, getCaustics, pebTex, initialShore, initialVegetation, mode, output) {
-    const { gl, bindT, target } = device;
-    const { surfRT, L: L2 } = ocean;
+  // src/webgl/plantAtlas.ts
+  function plantAtlas(gl, scope) {
+    let atlas;
+    return function plants() {
+      if (!atlas) {
+        atlas = scope.tex(atlasWidth, atlasHeight, gl.SRGB8_ALPHA8, {
+          mip: true
+        });
+        gl.texSubImage2D(
+          gl.TEXTURE_2D,
+          0,
+          0,
+          0,
+          atlasWidth,
+          atlasHeight,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          growCoast()
+        );
+        gl.generateMipmap(gl.TEXTURE_2D);
+      }
+      return atlas;
+    };
+  }
+
+  // src/app/waterPrograms.ts
+  function waterPrograms(gl, scope, mode, initialShore, initialVegetation, status) {
     const cache = {};
     const failed = /* @__PURE__ */ new Set();
     const completion = mode === "full" ? gl.getExtension("KHR_parallel_shader_compile")?.COMPLETION_STATUS_KHR : void 0;
@@ -2640,7 +2651,7 @@ const int HALF_GRID = GRID_SIZE / 2;
           try {
             if (!cache[key] && completion !== void 0) {
               pending = { key, job: scope.link(...variant) };
-              output.status("Preparing Full \xB7 " + variant[2] + "\u2026", false);
+              status("Preparing Full \xB7 " + variant[2] + "\u2026", false);
               return false;
             }
             cache[key] ?? (cache[key] = scope.prog(...variant));
@@ -2661,28 +2672,6 @@ const int HALF_GRID = GRID_SIZE / 2;
     function resolveShore(shore, vegetation) {
       return program(shore, vegetation) === cache.water ? 0 : shore;
     }
-    let atlas;
-    function plants() {
-      if (!atlas) {
-        atlas = scope.tex(atlasWidth, atlasHeight, gl.SRGB8_ALPHA8, {
-          mip: true
-        });
-        gl.texSubImage2D(
-          gl.TEXTURE_2D,
-          0,
-          0,
-          0,
-          atlasWidth,
-          atlasHeight,
-          gl.RGBA,
-          gl.UNSIGNED_BYTE,
-          growCoast()
-        );
-        gl.generateMipmap(gl.TEXTURE_2D);
-      }
-      return atlas;
-    }
-    const { optics } = output;
     const supportsRocks = () => mode === "full";
     let active = "";
     function ready(shore, vegetation) {
@@ -2692,11 +2681,37 @@ const int HALF_GRID = GRID_SIZE / 2;
       }
       if (active !== mode) {
         active = mode;
-        output.status("Active: " + mode, supportsRocks());
+        status("Active: " + mode, supportsRocks());
       }
       return true;
     }
     if (completion === void 0) ready(initialShore, initialVegetation);
+    return {
+      ready,
+      resolveShore,
+      supportsRocks,
+      program,
+      hasPlants: (p) => p === cache.coast,
+      isLagoon: () => mode === "lagoon"
+    };
+  }
+
+  // src/app/renderer.ts
+  var DEPTH = 1.6;
+  function createWaterPass(device, scope, fullscreen, ocean, ripples, getCaustics, pebTex, initialShore, initialVegetation, mode, output) {
+    const { gl, bindT, target } = device;
+    const { surfRT, L: L2 } = ocean;
+    const programs = waterPrograms(
+      gl,
+      scope,
+      mode,
+      initialShore,
+      initialVegetation,
+      output.status
+    );
+    const { ready, resolveShore, supportsRocks, program } = programs;
+    const plants = plantAtlas(gl, scope);
+    const { optics } = output;
     function render(hdrRT, B, t, {
       SUNV: manual,
       density,
@@ -2715,7 +2730,7 @@ const int HALF_GRID = GRID_SIZE / 2;
       rays
     }, sky, weather, quality, fov, burst, waveClock) {
       const pMain = program(shore, vegetation);
-      const bare = pMain !== cache.coast;
+      const bare = !programs.hasPlants(pMain);
       const SUNV = sky?.SUNV ?? manual;
       const { w: W, h: H } = hdrRT;
       device.profiler?.pass("Caustics");
@@ -2732,9 +2747,8 @@ const int HALF_GRID = GRID_SIZE / 2;
       bindT(3, ripples.texture);
       bindT(4, ripples.field);
       const u = pMain.u;
-      if (mode === "lagoon")
-        for (const input of optics)
-          gl.uniform1f(u["u" + input.id], input.valueAsNumber / 100);
+      if (programs.isLagoon())
+        for (const input of optics) gl.uniform1f(u[input.name], input.value);
       gl.uniform1i(u.uField, 4);
       gl.uniform1i(u.uBed, beds.indexOf(seabed));
       gl.uniform1f(u.uEntry, burst);
@@ -3803,6 +3817,18 @@ var Clearwater = (() => {
     return { f, r: r2, u: u2, pos };
   }
 
+  // src/simulation/projectDrop.ts
+  function projectDrop(nx, ny, B, fov, aspect, center, size) {
+    const tf = Math.tan(fov / 2);
+    const d = B.f.map((x, i) => x + nx * aspect * tf * B.r[i] + ny * tf * B.u[i]);
+    if (B.pos[1] < 0 ? d[1] <= 0.01 : !(d[1] < -0.01)) return null;
+    const t = -B.pos[1] / d[1];
+    const u = (B.pos[0] + d[0] * t - center[0]) / size + 0.5;
+    const v = (B.pos[2] + d[2] * t - center[1]) / size + 0.5;
+    if (u < 0.05 || u > 0.95 || v < 0.05 || v > 0.95) return null;
+    return [u, v, 0.022, 0.07];
+  }
+
   // src/input.ts
   function bindInput(canvas, cam, tap, finish, drawing = () => false) {
     const controller = new AbortController();
@@ -3881,16 +3907,6 @@ var Clearwater = (() => {
         controller.abort();
       }
     };
-  }
-  function projectDrop(nx, ny, B, fov, aspect, center, size) {
-    const tf = Math.tan(fov / 2);
-    const d = B.f.map((x, i) => x + nx * aspect * tf * B.r[i] + ny * tf * B.u[i]);
-    if (B.pos[1] < 0 ? d[1] <= 0.01 : !(d[1] < -0.01)) return null;
-    const t = -B.pos[1] / d[1];
-    const u = (B.pos[0] + d[0] * t - center[0]) / size + 0.5;
-    const v = (B.pos[2] + d[2] * t - center[1]) / size + 0.5;
-    if (u < 0.05 || u > 0.95 || v < 0.05 || v > 0.95) return null;
-    return [u, v, 0.022, 0.07];
   }
 
   // src/loop.ts
@@ -5183,8 +5199,8 @@ const int HALF_GRID = GRID_SIZE / 2;
     }
   }
 
-  // src/ui/actions.ts
-  function bindActions(controls, signal, query) {
+  // src/ui/display.ts
+  function bindDisplay(controls, signal, query) {
     const get = (id) => document.getElementById(id);
     const quality = get("quality"), scale = get("scale"), glare = get("glare"), monitor = get("monitor");
     const shader = get("shader");
@@ -5195,33 +5211,8 @@ const int HALF_GRID = GRID_SIZE / 2;
     }
     explain();
     shader.addEventListener("change", explain, { signal });
-    const optics = Array.from(
-      document.querySelectorAll("#optics input")
-    );
-    for (const input of optics) {
-      const override = query.get(input.id.toLowerCase());
-      if (override && Number.isFinite(Number(override))) input.value = override;
-      paint(input);
-      input.addEventListener("input", () => paint(input), { signal });
-    }
     const causMode = get("causMode");
     causMode.value = query.get("caustics") ?? "auto";
-    for (const [id, values] of Object.entries({
-      crystal: [65, 125, 65, 55, 85, 120],
-      deepBlue: [150, 80, 140, 170, 140, 80],
-      resetOptics: []
-    })) {
-      get(id).addEventListener(
-        "click",
-        () => {
-          optics.forEach((input, i) => {
-            input.value = String(values[i] ?? input.defaultValue);
-            paint(input);
-          });
-        },
-        { signal }
-      );
-    }
     get("applyShader").addEventListener("click", () => get("apply").click(), {
       signal
     });
@@ -5258,6 +5249,67 @@ const int HALF_GRID = GRID_SIZE / 2;
       },
       { signal }
     );
+  }
+
+  // src/ui/optics.ts
+  function bindOptics(signal, query) {
+    const optics = Array.from(
+      document.querySelectorAll("#optics input")
+    );
+    const uniforms = optics.map((input) => {
+      const override = query.get(input.id.toLowerCase());
+      if (override && Number.isFinite(Number(override))) input.value = override;
+      paint(input);
+      const uniform = { name: "u" + input.id, value: input.valueAsNumber / 100 };
+      input.addEventListener(
+        "input",
+        () => {
+          uniform.value = input.valueAsNumber / 100;
+          paint(input);
+        },
+        { signal }
+      );
+      return uniform;
+    });
+    for (const [id, values] of Object.entries({
+      crystal: {
+        Mirror: 65,
+        Spark: 125,
+        Detail: 65,
+        Shelf: 55,
+        Scatter: 85,
+        Grain: 120
+      },
+      deepBlue: {
+        Mirror: 150,
+        Spark: 80,
+        Detail: 140,
+        Shelf: 170,
+        Scatter: 140,
+        Grain: 80
+      },
+      resetOptics: {}
+    })) {
+      document.getElementById(id).addEventListener(
+        "click",
+        () => {
+          const settings = values;
+          optics.forEach((input, i) => {
+            input.value = String(settings[input.id] ?? input.defaultValue);
+            uniforms[i].value = input.valueAsNumber / 100;
+            paint(input);
+          });
+        },
+        { signal }
+      );
+    }
+    return uniforms;
+  }
+
+  // src/ui/actions.ts
+  function bindActions(controls, signal) {
+    const get = (id) => document.getElementById(id);
+    const notice = get("notice");
     function download(href, name) {
       const link = document.createElement("a");
       link.href = href;
@@ -5321,6 +5373,9 @@ const int HALF_GRID = GRID_SIZE / 2;
     };
   }
 
+  // src/simulation/seabeds.ts
+  var beds = ["mixed", "sand", "river", "rock"];
+
   // src/ui/waterEffects.ts
   var defaults = {
     shore: 0,
@@ -5376,7 +5431,6 @@ const int HALF_GRID = GRID_SIZE / 2;
     }
     return { read, apply, configure };
   }
-  var beds = ["mixed", "sand", "river", "rock"];
 
   // src/ui/weather.ts
   function bindWeather(form, signal) {
@@ -5733,8 +5787,10 @@ const int HALF_GRID = GRID_SIZE / 2;
       controls.sky.apply(sky);
       controls.panel.querySelector("form").dispatchEvent(new Event("input"));
     }
+    bindDisplay(controls, controller.signal, query);
     return {
-      capture: bindActions(controls, controller.signal, query),
+      optics: bindOptics(controller.signal, query),
+      capture: bindActions(controls, controller.signal),
       panel: controls.panel,
       daylight: controls.sky.sample,
       setDebug(enabled) {
@@ -5997,11 +6053,33 @@ ${details}` : "");
     return new Uint8Array(pixels.buffer);
   }
 
-  // src/app/renderer.ts
-  var DEPTH = 1.6;
-  function createWaterPass(device, scope, fullscreen, ocean, ripples, getCaustics, pebTex, initialShore, initialVegetation, mode, output) {
-    const { gl, bindT, target } = device;
-    const { surfRT, L: L2 } = ocean;
+  // src/webgl/plantAtlas.ts
+  function plantAtlas(gl, scope) {
+    let atlas;
+    return function plants() {
+      if (!atlas) {
+        atlas = scope.tex(atlasWidth, atlasHeight, gl.SRGB8_ALPHA8, {
+          mip: true
+        });
+        gl.texSubImage2D(
+          gl.TEXTURE_2D,
+          0,
+          0,
+          0,
+          atlasWidth,
+          atlasHeight,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          growCoast()
+        );
+        gl.generateMipmap(gl.TEXTURE_2D);
+      }
+      return atlas;
+    };
+  }
+
+  // src/app/waterPrograms.ts
+  function waterPrograms(gl, scope, mode, initialShore, initialVegetation, status) {
     const cache = {};
     const failed = /* @__PURE__ */ new Set();
     const completion = mode === "full" ? gl.getExtension("KHR_parallel_shader_compile")?.COMPLETION_STATUS_KHR : void 0;
@@ -6039,7 +6117,7 @@ ${details}` : "");
           try {
             if (!cache[key] && completion !== void 0) {
               pending = { key, job: scope.link(...variant) };
-              output.status("Preparing Full \xB7 " + variant[2] + "\u2026", false);
+              status("Preparing Full \xB7 " + variant[2] + "\u2026", false);
               return false;
             }
             cache[key] ?? (cache[key] = scope.prog(...variant));
@@ -6060,28 +6138,6 @@ ${details}` : "");
     function resolveShore(shore, vegetation) {
       return program(shore, vegetation) === cache.water ? 0 : shore;
     }
-    let atlas;
-    function plants() {
-      if (!atlas) {
-        atlas = scope.tex(atlasWidth, atlasHeight, gl.SRGB8_ALPHA8, {
-          mip: true
-        });
-        gl.texSubImage2D(
-          gl.TEXTURE_2D,
-          0,
-          0,
-          0,
-          atlasWidth,
-          atlasHeight,
-          gl.RGBA,
-          gl.UNSIGNED_BYTE,
-          growCoast()
-        );
-        gl.generateMipmap(gl.TEXTURE_2D);
-      }
-      return atlas;
-    }
-    const { optics } = output;
     const supportsRocks = () => mode === "full";
     let active = "";
     function ready(shore, vegetation) {
@@ -6091,11 +6147,37 @@ ${details}` : "");
       }
       if (active !== mode) {
         active = mode;
-        output.status("Active: " + mode, supportsRocks());
+        status("Active: " + mode, supportsRocks());
       }
       return true;
     }
     if (completion === void 0) ready(initialShore, initialVegetation);
+    return {
+      ready,
+      resolveShore,
+      supportsRocks,
+      program,
+      hasPlants: (p) => p === cache.coast,
+      isLagoon: () => mode === "lagoon"
+    };
+  }
+
+  // src/app/renderer.ts
+  var DEPTH = 1.6;
+  function createWaterPass(device, scope, fullscreen, ocean, ripples, getCaustics, pebTex, initialShore, initialVegetation, mode, output) {
+    const { gl, bindT, target } = device;
+    const { surfRT, L: L2 } = ocean;
+    const programs = waterPrograms(
+      gl,
+      scope,
+      mode,
+      initialShore,
+      initialVegetation,
+      output.status
+    );
+    const { ready, resolveShore, supportsRocks, program } = programs;
+    const plants = plantAtlas(gl, scope);
+    const { optics } = output;
     function render(hdrRT, B, t, {
       SUNV: manual,
       density,
@@ -6114,7 +6196,7 @@ ${details}` : "");
       rays
     }, sky, weather, quality, fov, burst, waveClock) {
       const pMain = program(shore, vegetation);
-      const bare = pMain !== cache.coast;
+      const bare = !programs.hasPlants(pMain);
       const SUNV = sky?.SUNV ?? manual;
       const { w: W, h: H } = hdrRT;
       device.profiler?.pass("Caustics");
@@ -6131,9 +6213,8 @@ ${details}` : "");
       bindT(3, ripples.texture);
       bindT(4, ripples.field);
       const u = pMain.u;
-      if (mode === "lagoon")
-        for (const input of optics)
-          gl.uniform1f(u["u" + input.id], input.valueAsNumber / 100);
+      if (programs.isLagoon())
+        for (const input of optics) gl.uniform1f(u[input.name], input.value);
       gl.uniform1i(u.uField, 4);
       gl.uniform1i(u.uBed, beds.indexOf(seabed));
       gl.uniform1f(u.uEntry, burst);
@@ -6644,7 +6725,6 @@ ${details}` : "");
             state,
             sky,
             fov,
-            offset,
             burst,
             basis,
             t,
@@ -6683,9 +6763,7 @@ ${details}` : "");
             document.getElementById("activeShader").textContent = message;
             document.getElementById("boulders").disabled = !rocks;
           },
-          optics: Array.from(
-            document.querySelectorAll("#optics input")
-          ),
+          optics: ui.optics,
           stats(ms, w, h, q, details) {
             const thread = remote ? "Worker" : "Main";
             const cap = limit && !fixed ? limit + " FPS" : "uncapped";

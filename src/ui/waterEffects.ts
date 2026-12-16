@@ -1,3 +1,4 @@
+import { beds } from "../simulation/seabeds";
 import { paint } from "./range";
 const defaults = {
   shore: 0,
@@ -57,5 +58,3 @@ export function waterEffects(form: HTMLFormElement) {
   }
   return { read, apply, configure };
 }
-
-export const beds = ["mixed", "sand", "river", "rock"];

@@ -1,3 +1,5 @@
+import { bindDisplay } from "./display";
+import { bindOptics } from "./optics";
 import { bindActions } from "./actions";
 import { bindPanel } from "./scenePanel";
 export function mountUI(
@@ -52,8 +54,10 @@ export function mountUI(
     controls.sky.apply(sky);
     controls.panel.querySelector("form")!.dispatchEvent(new Event("input"));
   }
+  bindDisplay(controls, controller.signal, query);
   return {
-    capture: bindActions(controls, controller.signal, query),
+    optics: bindOptics(controller.signal, query),
+    capture: bindActions(controls, controller.signal),
     panel: controls.panel,
     daylight: controls.sky.sample,
     setDebug(enabled: boolean) {

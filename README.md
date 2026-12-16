@@ -1,5 +1,7 @@
 # Clearwater
 
+[Roadmap](ROADMAP.md) · [Architecture](docs/ARCHITECTURE.md) · [GitHub research](docs/GITHUB-RESEARCH.md)
+
 Real-time, photoreal shallow water in a single HTML file. WebGL2, no libraries, no build step, no external assets.
 
 **[Live demo](https://aureliengmz.github.io/clearwater/)** · drag to look around · tap the water

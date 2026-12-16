@@ -1,5 +1,5 @@
 import { it, expect, vi, afterEach } from "vitest";
-import type { Frame, Settings } from "../../src/app/engine";
+import type { Frame, Settings } from "../../src/app/contracts";
 import { workerRenderer } from "../../src/app/worker";
 import { mock } from "../mockGL";
 import { cameraBasis, sceneState } from "../../src";
@@ -53,7 +53,6 @@ it("worker retries unfinished links and transfers one completed frame", async ()
   const frame: Frame = {
     sky: null,
     burst: 0,
-    offset: { x: 0, z: 0 },
     fov: 1,
     state: {
       ...sceneState({

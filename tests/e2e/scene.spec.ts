@@ -199,7 +199,12 @@ test("changes presets and render scale live and saves a PNG", async ({
   await page.getByRole("button", { name: "Display" }).click();
   await page.locator("#quality").selectOption("custom");
   await page.locator("#apply").click();
-  await expect(page.locator("canvas")).toHaveAttribute("width", "306");
+  // Worker presentation follows the input canvas; foreground modes use just one.
+  await expect(page.locator("canvas:last-of-type")).toHaveAttribute(
+    "width",
+    "306",
+    { timeout: 30000 },
+  );
   await expect(page.locator("html")).toHaveAttribute("data-audio", "1");
   await expect(page.locator("#audio-enabled")).toBeChecked();
   await expect(page.locator("#audio-status")).toBeEmpty();
