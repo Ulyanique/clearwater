@@ -294,6 +294,14 @@ export function start(
         { signal },
       );
       function frame(elapsed: number, dt: number) {
+        const { state, sky, fov, offset, burst } = cinema.frame(
+          loop.frameSeconds,
+          ui.state,
+          input.dragging,
+          ui.daylight,
+          input.drawing,
+        );
+        if (!water.ready(state.shore, state.vegetation)) return;
         // Resize only after the preceding frame has retired. Don't issue
         // synchronous framebuffer checks behind a slow first draw.
         if (startup) {
@@ -325,13 +333,6 @@ export function start(
         }
         resize();
         const t = options.time ?? elapsed;
-        const { state, sky, fov, offset, burst } = cinema.frame(
-          loop.frameSeconds,
-          ui.state,
-          input.dragging,
-          ui.daylight,
-          input.drawing,
-        );
         if (!input.dragging) advanceCamera(cam);
         const basis = cameraBasis(cam, t, fixed);
         basis.pos[0] += offset.x;

@@ -1,3 +1,4 @@
+import { linkProgram } from "./program";
 import type { createDevice } from "./context";
 // Register each allocation immediately so partially constructed passes can roll back.
 export function resourceScope(device: ReturnType<typeof createDevice>) {
@@ -14,6 +15,11 @@ export function resourceScope(device: ReturnType<typeof createDevice>) {
     const program = device.prog(...args);
     cleanup.push(() => device.gl.deleteProgram(program.p));
     return program;
+  }
+  function link(...args: Parameters<typeof device.prog>) {
+    const job = linkProgram(gl, ...args);
+    cleanup.push(job.dispose);
+    return job;
   }
   function tex(...args: Parameters<typeof device.tex>) {
     const t = device.tex(...args);
@@ -33,5 +39,5 @@ export function resourceScope(device: ReturnType<typeof createDevice>) {
     cleanup.push(() => gl.deleteVertexArray(vao));
     return vao;
   }
-  return { rt, prog, tex, dispose, buffer, vertexArray };
+  return { rt, prog, link, tex, dispose, buffer, vertexArray };
 }

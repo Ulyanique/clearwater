@@ -33,40 +33,69 @@ export function createWaterPass(
     Record<"water" | "coast" | "sand", ReturnType<typeof scope.prog>>
   > = {};
   const failed = new Set<string>();
-  function program(shore: number, vegetation: number) {
-    if (mode === "lagoon") {
+  const completion =
+    mode === "full"
+      ? gl.getExtension("KHR_parallel_shader_compile")?.COMPLETION_STATUS_KHR
+      : undefined;
+  type Key = keyof typeof cache;
+  let pending: { key: Key; job: ReturnType<typeof scope.link> } | undefined;
+  const status = document.getElementById("activeShader")!;
+  function fail(key: Key, error: unknown) {
+    if (gl.isContextLost()) throw error;
+    console.warn("Shader unavailable: " + key, error);
+    failed.add(key);
+    if (key === "water") mode = "safe";
+  }
+  function prepare(shore: number, vegetation: number) {
+    if (pending) {
+      const { job, key } = pending;
+      if (!gl.getProgramParameter(job.p, completion!)) return false;
+      pending = undefined;
       try {
-        return (cache.water ??= scope.prog(...lagoonWater));
+        cache[key] = job.finish();
       } catch (error) {
-        if (gl.isContextLost()) throw error;
-        console.warn("Lagoon unavailable", error);
-        mode = "safe";
+        job.dispose();
+        fail(key, error);
       }
     }
-    if (mode === "safe") return (cache.water ??= scope.prog(...compactWater));
-    if (shore > 0) {
-      for (const key of ["coast", "sand"] as const) {
-        if ((key === "coast" && vegetation <= 0) || failed.has(key)) continue;
-        if (cache[key]) return cache[key];
+    if (mode === "lagoon" && !cache.water) {
+      try {
+        cache.water = scope.prog(...lagoonWater);
+      } catch (error) {
+        fail("water", error);
+      }
+    }
+    if (mode === "full") {
+      for (const key of ["coast", "sand", "water"] as const) {
+        if (
+          (key !== "water" && shore <= 0) ||
+          (key === "coast" && vegetation <= 0) ||
+          failed.has(key)
+        )
+          continue;
+        const variant = key === "sand" ? bareCoast : shaders[key];
         try {
-          return (cache[key] = scope.prog(
-            ...(key === "coast" ? shaders.coast : bareCoast),
-          ));
+          if (!cache[key] && completion !== undefined) {
+            pending = { key, job: scope.link(...variant) };
+            status.textContent = "Preparing Full · " + variant[2] + "…";
+            return false;
+          }
+          cache[key] ??= scope.prog(...variant);
+          break;
         } catch (error) {
-          if (gl.isContextLost()) throw error;
-          failed.add(key);
-          console.warn("Coastal shader unavailable", error);
+          fail(key, error);
         }
       }
     }
-    try {
-      return (cache.water ??= scope.prog(...shaders.water));
-    } catch (error) {
-      if (gl.isContextLost()) throw error;
-      console.warn("Using compact water", error);
-      mode = "safe";
-      return (cache.water = scope.prog(...compactWater));
-    }
+    if (mode === "safe") cache.water ??= scope.prog(...compactWater);
+    return true;
+  }
+  function program(shore: number, vegetation: number) {
+    if (shore > 0 && mode === "full")
+      return (
+        (vegetation > 0 ? cache.coast : undefined) ?? cache.sand ?? cache.water!
+      );
+    return cache.water!;
   }
   function resolveShore(shore: number, vegetation: number) {
     return program(shore, vegetation) === cache.water ? 0 : shore;
@@ -92,14 +121,28 @@ export function createWaterPass(
     }
     return atlas;
   }
-  program(initialShore, initialVegetation);
+
   const optics = Array.from(
     document.querySelectorAll<HTMLInputElement>("#optics input"),
   );
   const supportsRocks = () => mode === "full";
-  (document.getElementById("boulders") as HTMLInputElement).disabled =
-    !supportsRocks();
-  document.getElementById("activeShader")!.textContent = "Active: " + mode;
+  let active = "";
+  function ready(shore: number, vegetation: number) {
+    if (!prepare(shore, vegetation)) {
+      active = "";
+      return false;
+    }
+    if (active !== mode) {
+      active = mode;
+      status.textContent = "Active: " + mode;
+      (document.getElementById("boulders") as HTMLInputElement).disabled =
+        !supportsRocks();
+    }
+    return true;
+  }
+  // Start asynchronous work only after framebuffer allocation and uploads;
+  // synchronous WebGL queries queued behind linkProgram can otherwise stall.
+  if (completion === undefined) ready(initialShore, initialVegetation);
   function render(
     hdrRT: ReturnType<Device["rt"]>,
     B: ReturnType<typeof cameraBasis>,
@@ -200,5 +243,5 @@ export function createWaterPass(
     gl.uniform2fv(u.uCausShift, causShift);
     fullscreen();
   }
-  return Object.assign(render, { resolveShore, supportsRocks });
+  return Object.assign(render, { ready, resolveShore, supportsRocks });
 }

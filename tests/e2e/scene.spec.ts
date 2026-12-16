@@ -481,3 +481,39 @@ test("loader offers Safe mode while the first GPU frame is pending", async ({
   await expect(page.locator("#loading")).toBeHidden({ timeout: 30000 });
   await expect(page.locator("#err")).toBeHidden();
 });
+test("Display remains interactive while a parallel Full link is pending", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const proto = WebGL2RenderingContext.prototype;
+    const ext = proto.getExtension,
+      parameter = proto.getProgramParameter;
+    Object.defineProperty(proto, "getExtension", {
+      value: function (this: WebGL2RenderingContext, name: string) {
+        return name === "KHR_parallel_shader_compile"
+          ? { COMPLETION_STATUS_KHR: 0x91b1 }
+          : ext.call(this, name);
+      },
+    });
+    proto.getProgramParameter = function (program, key) {
+      if (key === 0x91b1) return document.body.dataset.release === "yes";
+      return parameter.call(this, program, key);
+    };
+  });
+  await page.goto(url + "?safe&quality=low&shore=0");
+  await page.locator("summary").click();
+  await page.getByRole("button", { name: "Display" }).click();
+  await page.locator("#shader").selectOption("full");
+  await page.locator("#applyShader").click();
+  await expect(page.locator("#activeShader")).toContainText("Preparing Full");
+  await page.getByRole("button", { name: "Water", exact: true }).click();
+  await page.locator("#density").press("ArrowRight");
+  await expect(page.locator("#density")).toHaveValue("101");
+  await page.evaluate(() => {
+    document.body.dataset.release = "yes";
+  });
+  await expect(page.locator("#activeShader")).toHaveText("Active: full", {
+    timeout: 30000,
+  });
+  await expect(page.locator("#err")).toBeEmpty();
+});

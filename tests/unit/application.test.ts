@@ -467,3 +467,53 @@ it("skips the loader for deterministic frames", () => {
   expect(document.getElementById("loading")!.hidden).toBe(true);
   app.dispose();
 });
+it.each([true, false])(
+  "polls Full without synchronous validation until ready (link success: %s)",
+  (success) => {
+    const { gl, context } = mock();
+    canvas.getContext = context;
+    gl.getExtension.mockImplementation((name) =>
+      name === "KHR_parallel_shader_compile"
+        ? { COMPLETION_STATUS_KHR: 777 }
+        : {},
+    );
+    const app = start(
+      canvas,
+      "bed",
+      new URLSearchParams("full&quality=low&shore=0"),
+    );
+    image.dispatchEvent(new Event("load"));
+    gl.getShaderParameter.mockClear();
+    gl.getProgramParameter.mockClear();
+    gl.getActiveUniform.mockClear();
+    tick(0);
+    gl.getProgramParameter.mockReturnValueOnce(0);
+    tick(16);
+    expect(gl.drawArrays).not.toHaveBeenCalled();
+    expect(gl.getShaderParameter).not.toHaveBeenCalled();
+    expect(gl.getActiveUniform).not.toHaveBeenCalled();
+    expect(gl.getProgramParameter.mock.calls).toEqual([
+      [expect.anything(), 777],
+    ]);
+    expect(document.getElementById("activeShader")!.textContent).toContain(
+      "Preparing Full",
+    );
+    const input = document.querySelector<HTMLInputElement>("#density")!;
+    input.value = "123";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(app.state.density).toBe(1.23);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    gl.getProgramParameter
+      .mockReturnValueOnce(1)
+      .mockReturnValueOnce(Number(success));
+    tick(32);
+    expect(gl.drawArrays).toHaveBeenCalled();
+    expect(document.getElementById("activeShader")!.textContent).toBe(
+      success ? "Active: full" : "Active: safe",
+    );
+    app.dispose();
+    expect(gl.deleteProgram.mock.calls.length).toBe(
+      gl.createProgram.mock.calls.length,
+    );
+  },
+);

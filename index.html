@@ -2081,16 +2081,19 @@ var Clearwater = (() => {
   }
 
   // src/webgl/program.ts
-  function createProgram(gl, vs, fs, name) {
+  function linkProgram(gl, vs, fs, name) {
     const p = gl.createProgram();
     if (!p) throw Error(`Cannot allocate program ${name}`);
     const shaders2 = [];
-    function compile(type, src, label2) {
+    function compile(type, src) {
       const shader = gl.createShader(type);
-      if (!shader) throw Error(`Cannot allocate shader ${label2}`);
+      if (!shader) throw Error(`Cannot allocate shader ${name}`);
       shaders2.push(shader);
       gl.shaderSource(shader, src);
       gl.compileShader(shader);
+      return shader;
+    }
+    function validate(shader, src, label2) {
       if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
         const log = gl.getShaderInfoLog(shader) || (gl.isContextLost() ? "Graphics context lost" : "Compilation failed (no driver log)");
         const line = Number(/ERROR: \d+:(\d+)/.exec(log)?.[1]);
@@ -2098,31 +2101,56 @@ var Clearwater = (() => {
         throw Error(`Shader ${label2}: ${log}
 ${excerpt}`);
       }
-      return shader;
+    }
+    let disposed = false;
+    function dispose() {
+      if (disposed) return;
+      disposed = true;
+      gl.deleteProgram(p);
     }
     try {
-      const vertex = compile(gl.VERTEX_SHADER, vs, name + ".vs");
-      const fragment = compile(gl.FRAGMENT_SHADER, fs, name + ".fs");
+      const vertex = compile(gl.VERTEX_SHADER, vs);
+      const fragment = compile(gl.FRAGMENT_SHADER, fs);
       gl.attachShader(p, vertex);
       gl.attachShader(p, fragment);
       gl.linkProgram(p);
-      gl.detachShader(p, vertex);
-      gl.detachShader(p, fragment);
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS))
-        throw Error(`Link ${name}: ${gl.getProgramInfoLog(p)}`);
-      const u = /* @__PURE__ */ Object.create(null);
-      const count = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
-      for (let i = 0; i < count; i++) {
-        const info = gl.getActiveUniform(p, i);
-        if (!info) throw Error(`Missing uniform ${i} in ${name}`);
-        u[info.name.replace(/\[0\]$/, "")] = gl.getUniformLocation(p, info.name);
-      }
-      return { p, u };
+      return {
+        p,
+        dispose,
+        finish() {
+          validate(vertex, vs, name + ".vs");
+          validate(fragment, fs, name + ".fs");
+          gl.detachShader(p, vertex);
+          gl.detachShader(p, fragment);
+          if (!gl.getProgramParameter(p, gl.LINK_STATUS))
+            throw Error(`Link ${name}: ${gl.getProgramInfoLog(p)}`);
+          const u = /* @__PURE__ */ Object.create(null);
+          const count = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+          for (let i = 0; i < count; i++) {
+            const info = gl.getActiveUniform(p, i);
+            if (!info) throw Error(`Missing uniform ${i} in ${name}`);
+            u[info.name.replace(/\[0\]$/, "")] = gl.getUniformLocation(
+              p,
+              info.name
+            );
+          }
+          return { p, u };
+        }
+      };
     } catch (error) {
-      gl.deleteProgram(p);
+      dispose();
       throw error;
     } finally {
       for (const shader of shaders2) gl.deleteShader(shader);
+    }
+  }
+  function createProgram(...args) {
+    const job = linkProgram(...args);
+    try {
+      return job.finish();
+    } catch (error) {
+      job.dispose();
+      throw error;
     }
   }
 
@@ -2467,6 +2495,11 @@ const int HALF_GRID = GRID_SIZE / 2;
       cleanup.push(() => device.gl.deleteProgram(program.p));
       return program;
     }
+    function link(...args) {
+      const job = linkProgram(gl, ...args);
+      cleanup.push(job.dispose);
+      return job;
+    }
     function tex(...args) {
       const t = device.tex(...args);
       cleanup.push(() => device.freeTexture(t));
@@ -2485,7 +2518,7 @@ const int HALF_GRID = GRID_SIZE / 2;
       cleanup.push(() => gl.deleteVertexArray(vao));
       return vao;
     }
-    return { rt, prog, tex, dispose, buffer, vertexArray };
+    return { rt, prog, link, tex, dispose, buffer, vertexArray };
   }
 
   // src/simulation/ocean.ts
@@ -3874,40 +3907,59 @@ ${details}` : "");
     const { surfRT, L: L2 } = ocean;
     const cache = {};
     const failed = /* @__PURE__ */ new Set();
-    function program(shore, vegetation) {
-      if (mode === "lagoon") {
+    const completion = mode === "full" ? gl.getExtension("KHR_parallel_shader_compile")?.COMPLETION_STATUS_KHR : void 0;
+    let pending;
+    const status = document.getElementById("activeShader");
+    function fail(key, error) {
+      if (gl.isContextLost()) throw error;
+      console.warn("Shader unavailable: " + key, error);
+      failed.add(key);
+      if (key === "water") mode = "safe";
+    }
+    function prepare(shore, vegetation) {
+      if (pending) {
+        const { job, key } = pending;
+        if (!gl.getProgramParameter(job.p, completion)) return false;
+        pending = void 0;
         try {
-          return cache.water ?? (cache.water = scope.prog(...lagoonWater));
+          cache[key] = job.finish();
         } catch (error) {
-          if (gl.isContextLost()) throw error;
-          console.warn("Lagoon unavailable", error);
-          mode = "safe";
+          job.dispose();
+          fail(key, error);
         }
       }
-      if (mode === "safe") return cache.water ?? (cache.water = scope.prog(...compactWater));
-      if (shore > 0) {
-        for (const key of ["coast", "sand"]) {
-          if (key === "coast" && vegetation <= 0 || failed.has(key)) continue;
-          if (cache[key]) return cache[key];
+      if (mode === "lagoon" && !cache.water) {
+        try {
+          cache.water = scope.prog(...lagoonWater);
+        } catch (error) {
+          fail("water", error);
+        }
+      }
+      if (mode === "full") {
+        for (const key of ["coast", "sand", "water"]) {
+          if (key !== "water" && shore <= 0 || key === "coast" && vegetation <= 0 || failed.has(key))
+            continue;
+          const variant = key === "sand" ? bareCoast : shaders[key];
           try {
-            return cache[key] = scope.prog(
-              ...key === "coast" ? shaders.coast : bareCoast
-            );
+            if (!cache[key] && completion !== void 0) {
+              pending = { key, job: scope.link(...variant) };
+              status.textContent = "Preparing Full \xB7 " + variant[2] + "\u2026";
+              return false;
+            }
+            cache[key] ?? (cache[key] = scope.prog(...variant));
+            break;
           } catch (error) {
-            if (gl.isContextLost()) throw error;
-            failed.add(key);
-            console.warn("Coastal shader unavailable", error);
+            fail(key, error);
           }
         }
       }
-      try {
-        return cache.water ?? (cache.water = scope.prog(...shaders.water));
-      } catch (error) {
-        if (gl.isContextLost()) throw error;
-        console.warn("Using compact water", error);
-        mode = "safe";
-        return cache.water = scope.prog(...compactWater);
-      }
+      if (mode === "safe") cache.water ?? (cache.water = scope.prog(...compactWater));
+      return true;
+    }
+    function program(shore, vegetation) {
+      if (shore > 0 && mode === "full")
+        return (vegetation > 0 ? cache.coast : void 0) ?? cache.sand ?? cache.water;
+      return cache.water;
     }
     function resolveShore(shore, vegetation) {
       return program(shore, vegetation) === cache.water ? 0 : shore;
@@ -3933,13 +3985,24 @@ ${details}` : "");
       }
       return atlas;
     }
-    program(initialShore, initialVegetation);
     const optics = Array.from(
       document.querySelectorAll("#optics input")
     );
     const supportsRocks = () => mode === "full";
-    document.getElementById("boulders").disabled = !supportsRocks();
-    document.getElementById("activeShader").textContent = "Active: " + mode;
+    let active = "";
+    function ready(shore, vegetation) {
+      if (!prepare(shore, vegetation)) {
+        active = "";
+        return false;
+      }
+      if (active !== mode) {
+        active = mode;
+        status.textContent = "Active: " + mode;
+        document.getElementById("boulders").disabled = !supportsRocks();
+      }
+      return true;
+    }
+    if (completion === void 0) ready(initialShore, initialVegetation);
     function render(hdrRT, B, t, {
       SUNV: manual,
       density,
@@ -4028,7 +4091,7 @@ ${details}` : "");
       gl.uniform2fv(u.uCausShift, causShift);
       fullscreen();
     }
-    return Object.assign(render, { resolveShore, supportsRocks });
+    return Object.assign(render, { ready, resolveShore, supportsRocks });
   }
 
   // src/app/application.ts
@@ -4175,6 +4238,14 @@ ${details}` : "");
           loop.pause();
           input.cancel();
         }, frame2 = function(elapsed, dt) {
+          const { state, sky, fov, offset, burst } = cinema.frame(
+            loop.frameSeconds,
+            ui.state,
+            input.dragging,
+            ui.daylight,
+            input.drawing
+          );
+          if (!water.ready(state.shore, state.vegetation)) return;
           if (startup) {
             const next = startup.sample(loop.frameSeconds, quality, plan.scale);
             if (next !== quality) {
@@ -4204,13 +4275,6 @@ ${details}` : "");
           }
           resize2();
           const t = options.time ?? elapsed;
-          const { state, sky, fov, offset, burst } = cinema.frame(
-            loop.frameSeconds,
-            ui.state,
-            input.dragging,
-            ui.daylight,
-            input.drawing
-          );
           if (!input.dragging) advanceCamera(cam);
           const basis = cameraBasis(cam, t, fixed);
           basis.pos[0] += offset.x;
