@@ -1,3 +1,4 @@
+import { FrameHistory } from "../performance/pacing";
 import { Startup, frameGate, initialScale } from "../performance/startup";
 import { beds } from "../ui/waterEffects";
 import { shiftWindow } from "../simulation/rippleWindow";
@@ -39,6 +40,7 @@ export type Frame = ReturnType<ReturnType<typeof bindCinema>["frame"]> & {
   t: number;
   dt: number;
   seconds: number;
+  workSeconds: number;
   width: number;
   height: number;
 };
@@ -133,6 +135,7 @@ export function createEngine(
   const wind = new WeatherMotion();
   let waveTime = 0;
   let rendered = 0;
+  const history = profiler ? new FrameHistory() : undefined;
   let sampleStart = 0,
     intervals = 0;
   function draw(frame: Frame) {
@@ -145,7 +148,7 @@ export function createEngine(
     // Resize only after the preceding frame has retired. Don't issue
     // synchronous framebuffer checks behind a slow first draw.
     if (startup) {
-      const next = startup.sample(seconds, quality, plan.scale);
+      const next = startup.sample(frame.workSeconds, quality, plan.scale);
       if (next !== quality) {
         if (next === plan.scale) {
           startup = null;
@@ -169,7 +172,7 @@ export function createEngine(
         resize(!startup && plan.glare);
       }
     } else if (plan.adaptive) {
-      quality = adaptive.sample(seconds, quality);
+      quality = adaptive.sample(frame.workSeconds, quality);
     }
     resize();
     profiler?.begin();
@@ -249,6 +252,7 @@ export function createEngine(
       profiler?.finish();
     }
     if (profiler) {
+      history!.add(seconds);
       const now = performance.now();
       if (!intervals) sampleStart = now;
       if (++intervals >= 16 || now - sampleStart >= 500 || fixed) {
@@ -257,7 +261,7 @@ export function createEngine(
           hdr.w,
           hdr.h,
           quality,
-          profiler.report(),
+          history!.report() + profiler.report(),
         );
         intervals = 1;
         sampleStart = now;

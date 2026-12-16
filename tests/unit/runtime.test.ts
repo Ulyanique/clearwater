@@ -181,3 +181,45 @@ it("backs off on sustained GPU waits but not a single shader compilation", () =>
   expect(a.sample(0.1, 0.8)).toBeCloseTo(0.6);
   expect(a.frames).toBe(0);
 });
+import {
+  FrameHistory,
+  FramePacer,
+  fpsLimit,
+} from "../../src/performance/pacing";
+it("paces 30 fps while measuring readiness independently of the intentional wait", () => {
+  const p = new FramePacer();
+  expect(p.accept(0, null, 30)).toBe(true);
+  expect(p.accept(16, 0, 30)).toBe(false);
+  expect(p.accept(33, 0, 30)).toBe(true);
+  expect(p.workSeconds).toBe(0.016);
+  expect(p.accept(500, 33, 30)).toBe(true);
+  expect(p.workSeconds).toBe(0.467);
+  expect(p.accept(516, 500, 30)).toBe(false);
+  expect(p.accept(517, 500, 0)).toBe(true);
+  expect(p.accept(800, null, 60)).toBe(true);
+  expect(p.workSeconds).toBe(0);
+});
+it("maintains 60 fps over 144 Hz without accumulating drift", () => {
+  const p = new FramePacer();
+  let last: number | null = null,
+    count = 0;
+  for (let i = 0; i < 1440; i++) {
+    const now = (i * 1000) / 144;
+    if (p.accept(now, last, 60)) {
+      last = now;
+      count++;
+    }
+  }
+  expect(count).toBe(600);
+  expect(fpsLimit("90")).toBe(90);
+  expect(fpsLimit("-2")).toBe(0);
+});
+it("reports rolling tail latency and excludes paused intervals", () => {
+  const h = new FrameHistory();
+  h.add(2);
+  for (let i = 0; i < 119; i++) h.add(0.016);
+  h.add(0.09);
+  expect(h.report()).toContain("P95 16.0 ms · max 90.0 ms");
+  h.add(0);
+  expect(h.report()).toBe("");
+});

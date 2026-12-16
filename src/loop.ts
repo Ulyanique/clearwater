@@ -1,4 +1,6 @@
+import { FramePacer } from "./performance/pacing";
 export class RenderLoop {
+  readonly pacer = new FramePacer();
   pending: number | null = null;
   private last: number | null = null;
   private elapsed = 0;
@@ -11,6 +13,7 @@ export class RenderLoop {
     private ready: () => boolean,
     private render: (seconds: number, dt: number) => void,
     private canSubmit?: () => boolean,
+    private fps = () => 0,
   ) {}
   schedule() {
     if (this.pending === null && this.ready())
@@ -26,6 +29,7 @@ export class RenderLoop {
     this.pending = null;
     if (!this.ready()) return this.pause();
     if (this.canSubmit && !this.canSubmit()) return this.schedule();
+    if (!this.pacer.accept(now, this.last, this.fps())) return this.schedule();
     this.frameSeconds = Math.max(0, (now - (this.last ?? now)) / 1000);
     const dt = Math.min(0.05, this.frameSeconds);
     this.last = now;

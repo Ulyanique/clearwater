@@ -582,3 +582,27 @@ it.each(["failed", "error"])(
     app.dispose();
   },
 );
+it("changes the live cap without rebuilding and keeps Auto detail at 30 fps", () => {
+  const { context, gl } = mock();
+  canvas.getContext = context;
+  const query = new URLSearchParams("lagoon&noglare&debug");
+  const app = start(canvas, "bed", query);
+  image.dispatchEvent(new Event("load"));
+  const width = canvas.width;
+  const limit = document.querySelector<HTMLSelectElement>("#fps")!;
+  limit.value = "30";
+  limit.dispatchEvent(new Event("change"));
+  expect(query.get("fps")).toBe("30");
+  for (let i = 0; i <= 240; i++) tick((i * 1000) / 60);
+  expect(gl.fenceSync).toHaveBeenCalledTimes(121);
+  expect(canvas.width).toBeGreaterThan(width);
+  expect(context).toHaveBeenCalledOnce();
+  expect(document.querySelector("#dbg")!.textContent).toContain(
+    "Main · 30 FPS",
+  );
+  expect(document.querySelector("#dbg")!.textContent).toContain("P95 33.3 ms");
+  limit.value = "0";
+  limit.dispatchEvent(new Event("change"));
+  expect(query.has("fps")).toBe(false);
+  app.dispose();
+});

@@ -89,6 +89,7 @@ it("worker retries unfinished links and transfers one completed frame", async ()
     t: 1,
     dt: 0.016,
     seconds: 0.016,
+    workSeconds: 0.016,
     width: 320,
     height: 240,
   };

@@ -1,3 +1,4 @@
+import { fpsLimit } from "../performance/pacing";
 import { loadingScreen } from "../ui/loading";
 import { bindCinema } from "../ui/cinema";
 import { bindSound } from "../ui/sound";
@@ -69,6 +70,19 @@ export function start(
       /* sandboxed file */
     }
   }
+  const fps = document.getElementById("fps") as HTMLSelectElement;
+  let limit = fpsLimit(query.get("fps"));
+  fps.value = String(limit);
+  fps.addEventListener(
+    "change",
+    () => {
+      limit = fpsLimit(fps.value);
+      if (limit) query.set("fps", String(limit));
+      else query.delete("fps");
+      saveDisplay();
+    },
+    { signal },
+  );
   let recoveryFailed = false;
   function resetGraphics() {
     stop();
@@ -181,7 +195,11 @@ export function start(
         optics: Array.from(
           document.querySelectorAll<HTMLInputElement>("#optics input"),
         ),
-        stats: ui.stats,
+        stats(ms, w, h, q, details) {
+          const thread = remote ? "Worker" : "Main";
+          const cap = limit && !fixed ? limit + " FPS" : "uncapped";
+          ui.stats(ms, w, h, q, `WebGL2 · ${thread} · ${cap}\n${details}`);
+        },
         sound: sound.frame,
       };
       let ready = false,
@@ -247,6 +265,7 @@ export function start(
           if (rendered === 1) loading?.finish();
           return true;
         },
+        () => (fixed ? 0 : limit),
       );
       own({ dispose: () => loop.pause() });
       function pause() {
@@ -284,6 +303,7 @@ export function start(
           t,
           dt,
           seconds: loop.frameSeconds,
+          workSeconds: loop.pacer.workSeconds,
           tap,
           anchor,
           width: innerWidth,

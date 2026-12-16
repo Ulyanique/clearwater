@@ -976,6 +976,15 @@ body.idle canvas {
         >Render scale <output></output
         ><input type="range" id="scale" min="42" max="100" value="85"
       /></label>
+      <label
+        >Frame limit · live<select id="fps">
+          <option value="0">Unlimited</option>
+          <option value="30">30 FPS</option>
+          <option value="60">60 FPS</option>
+          <option value="90">90 FPS</option>
+          <option value="120">120 FPS</option>
+        </select></label
+      >
       <label class="switch"
         >Lens glare<input id="glare" type="checkbox" checked
       /></label>
@@ -1038,6 +1047,28 @@ var Clearwater = (() => {
   var __defProp = Object.defineProperty;
   var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
   var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
+
+  // src/performance/pacing.ts
+  var FrameHistory = class {
+    constructor() {
+      __publicField(this, "values", []);
+      __publicField(this, "cursor", 0);
+    }
+    add(seconds) {
+      if (!seconds) {
+        this.values.length = this.cursor = 0;
+        return;
+      }
+      this.values[this.cursor] = seconds * 1e3;
+      this.cursor = (this.cursor + 1) % 120;
+    }
+    report() {
+      const sorted = this.values.slice().sort((a, b) => a - b);
+      if (!sorted.length) return "";
+      return `P95 ${sorted[Math.ceil(sorted.length * 0.95) - 1].toFixed(1)} ms \xB7 max ${sorted[sorted.length - 1].toFixed(1)} ms
+`;
+    }
+  };
 
   // src/performance/startup.ts
   function initialScale(width, height, dpr) {
@@ -2829,6 +2860,7 @@ const int HALF_GRID = GRID_SIZE / 2;
     const wind = new WeatherMotion();
     let waveTime = 0;
     let rendered = 0;
+    const history = profiler ? new FrameHistory() : void 0;
     let sampleStart = 0, intervals = 0;
     function draw(frame) {
       const { state, sky, fov, burst, basis, t, dt, seconds, tap, anchor } = frame;
@@ -2837,7 +2869,7 @@ const int HALF_GRID = GRID_SIZE / 2;
       if (seconds === 0) intervals = 0;
       if (!water.ready(state.shore, state.vegetation)) return false;
       if (startup) {
-        const next = startup.sample(seconds, quality, plan.scale);
+        const next = startup.sample(frame.workSeconds, quality, plan.scale);
         if (next !== quality) {
           if (next === plan.scale) {
             startup = null;
@@ -2861,7 +2893,7 @@ const int HALF_GRID = GRID_SIZE / 2;
           resize(!startup && plan.glare);
         }
       } else if (plan.adaptive) {
-        quality = adaptive.sample(seconds, quality);
+        quality = adaptive.sample(frame.workSeconds, quality);
       }
       resize();
       profiler?.begin();
@@ -2936,6 +2968,7 @@ const int HALF_GRID = GRID_SIZE / 2;
         profiler?.finish();
       }
       if (profiler) {
+        history.add(seconds);
         const now = performance.now();
         if (!intervals) sampleStart = now;
         if (++intervals >= 16 || now - sampleStart >= 500 || fixed) {
@@ -2944,7 +2977,7 @@ const int HALF_GRID = GRID_SIZE / 2;
             hdr.w,
             hdr.h,
             quality,
-            profiler.report()
+            history.report() + profiler.report()
           );
           intervals = 1;
           sampleStart = now;
@@ -3074,6 +3107,55 @@ var Clearwater = (() => {
     app: () => app,
     shaders: () => shaders
   });
+
+  // src/performance/pacing.ts
+  function fpsLimit(value) {
+    const fps = Number(value);
+    return [30, 60, 90, 120].includes(fps) ? fps : 0;
+  }
+  var FramePacer = class {
+    constructor() {
+      __publicField(this, "deadline", 0);
+      __publicField(this, "interval", 0);
+      __publicField(this, "availableAt", null);
+      __publicField(this, "workSeconds", 0);
+    }
+    accept(now, last2, fps) {
+      const interval = fps ? 1e3 / fps : 0;
+      if (last2 === null || interval !== this.interval) {
+        this.deadline = now;
+        this.interval = interval;
+        this.availableAt = null;
+      }
+      this.availableAt ?? (this.availableAt = now);
+      if (now + 0.5 < this.deadline) return false;
+      this.workSeconds = last2 === null ? 0 : Math.max(0, this.availableAt - last2) / 1e3;
+      this.availableAt = null;
+      if (interval)
+        this.deadline = (now - this.deadline >= interval ? now : this.deadline) + interval;
+      return true;
+    }
+  };
+  var FrameHistory = class {
+    constructor() {
+      __publicField(this, "values", []);
+      __publicField(this, "cursor", 0);
+    }
+    add(seconds) {
+      if (!seconds) {
+        this.values.length = this.cursor = 0;
+        return;
+      }
+      this.values[this.cursor] = seconds * 1e3;
+      this.cursor = (this.cursor + 1) % 120;
+    }
+    report() {
+      const sorted = this.values.slice().sort((a, b) => a - b);
+      if (!sorted.length) return "";
+      return `P95 ${sorted[Math.ceil(sorted.length * 0.95) - 1].toFixed(1)} ms \xB7 max ${sorted[sorted.length - 1].toFixed(1)} ms
+`;
+    }
+  };
 
   // src/ui/loading.ts
   function loadingScreen(fixed, signal) {
@@ -3814,11 +3896,13 @@ var Clearwater = (() => {
   // src/loop.ts
   var RenderLoop = class {
     // Unclamped visible time for the sky clock.
-    constructor(scheduler, ready, render, canSubmit) {
+    constructor(scheduler, ready, render, canSubmit, fps = () => 0) {
       __publicField(this, "scheduler", scheduler);
       __publicField(this, "ready", ready);
       __publicField(this, "render", render);
       __publicField(this, "canSubmit", canSubmit);
+      __publicField(this, "fps", fps);
+      __publicField(this, "pacer", new FramePacer());
       __publicField(this, "pending", null);
       __publicField(this, "last", null);
       __publicField(this, "elapsed", 0);
@@ -3827,6 +3911,7 @@ var Clearwater = (() => {
         this.pending = null;
         if (!this.ready()) return this.pause();
         if (this.canSubmit && !this.canSubmit()) return this.schedule();
+        if (!this.pacer.accept(now, this.last, this.fps())) return this.schedule();
         this.frameSeconds = Math.max(0, (now - (this.last ?? now)) / 1e3);
         const dt = Math.min(0.05, this.frameSeconds);
         this.last = now;
@@ -6174,6 +6259,7 @@ ${details}` : "");
     const wind = new WeatherMotion();
     let waveTime = 0;
     let rendered = 0;
+    const history2 = profiler ? new FrameHistory() : void 0;
     let sampleStart = 0, intervals = 0;
     function draw(frame) {
       const { state, sky, fov, burst, basis, t, dt, seconds, tap, anchor } = frame;
@@ -6182,7 +6268,7 @@ ${details}` : "");
       if (seconds === 0) intervals = 0;
       if (!water.ready(state.shore, state.vegetation)) return false;
       if (startup) {
-        const next = startup.sample(seconds, quality, plan.scale);
+        const next = startup.sample(frame.workSeconds, quality, plan.scale);
         if (next !== quality) {
           if (next === plan.scale) {
             startup = null;
@@ -6206,7 +6292,7 @@ ${details}` : "");
           resize(!startup && plan.glare);
         }
       } else if (plan.adaptive) {
-        quality = adaptive.sample(seconds, quality);
+        quality = adaptive.sample(frame.workSeconds, quality);
       }
       resize();
       profiler?.begin();
@@ -6281,6 +6367,7 @@ ${details}` : "");
         profiler?.finish();
       }
       if (profiler) {
+        history2.add(seconds);
         const now = performance.now();
         if (!intervals) sampleStart = now;
         if (++intervals >= 16 || now - sampleStart >= 500 || fixed) {
@@ -6289,7 +6376,7 @@ ${details}` : "");
             hdr.w,
             hdr.h,
             quality,
-            profiler.report()
+            history2.report() + profiler.report()
           );
           intervals = 1;
           sampleStart = now;
@@ -6433,6 +6520,19 @@ ${details}` : "");
       } catch {
       }
     }
+    const fps = document.getElementById("fps");
+    let limit = fpsLimit(query.get("fps"));
+    fps.value = String(limit);
+    fps.addEventListener(
+      "change",
+      () => {
+        limit = fpsLimit(fps.value);
+        if (limit) query.set("fps", String(limit));
+        else query.delete("fps");
+        saveDisplay();
+      },
+      { signal }
+    );
     let recoveryFailed = false;
     function resetGraphics() {
       stop();
@@ -6550,6 +6650,7 @@ ${details}` : "");
             t,
             dt,
             seconds: loop.frameSeconds,
+            workSeconds: loop.pacer.workSeconds,
             tap,
             anchor,
             width: innerWidth,
@@ -6585,7 +6686,12 @@ ${details}` : "");
           optics: Array.from(
             document.querySelectorAll("#optics input")
           ),
-          stats: ui.stats,
+          stats(ms, w, h, q, details) {
+            const thread = remote ? "Worker" : "Main";
+            const cap = limit && !fixed ? limit + " FPS" : "uncapped";
+            ui.stats(ms, w, h, q, `WebGL2 \xB7 ${thread} \xB7 ${cap}
+${details}`);
+          },
           sound: sound.frame
         };
         let ready = false, rendered = 0;
@@ -6633,7 +6739,8 @@ ${details}` : "");
             if (!engine.available()) return false;
             if (rendered === 1) loading?.finish();
             return true;
-          }
+          },
+          () => fixed ? 0 : limit
         );
         own({ dispose: () => loop.pause() });
         document.addEventListener(

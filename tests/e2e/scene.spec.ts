@@ -563,3 +563,23 @@ test("can cancel Full while worker startup is blocked", async ({ page }) => {
   await expect(page.locator("#activeShader")).toHaveText("Active: safe");
   await expect(page.locator("canvas[data-renderer=worker]")).toHaveCount(0);
 });
+test("live FPS cap keeps the Full worker and reports frame intervals", async ({
+  page,
+}) => {
+  await page.goto(url + "?full&quality=low&fps=30&debug");
+  await page.locator("summary").click();
+  await page.getByRole("button", { name: "Display" }).click();
+  const worker = page.workers()[0];
+  const fps = page.locator("#fps");
+  await expect(fps).toHaveValue("30");
+  await expect(page.locator("#dbg")).toContainText("Worker · 30 FPS", {
+    timeout: 30000,
+  });
+  await expect(page.locator("#dbg")).toContainText("P95");
+  await fps.selectOption("60");
+  await expect(page.locator("#dbg")).toContainText("Worker · 60 FPS", {
+    timeout: 30000,
+  });
+  expect(page.workers()[0]).toBe(worker);
+  await expect(page.locator("#err")).toBeEmpty();
+});
