@@ -24,6 +24,7 @@ export function createWaterPass(
   initialShore: number,
   initialVegetation: number,
   mode: string,
+  output: Pick<import("./engine").Output, "status" | "optics">,
 ) {
   const { gl, bindT, target } = device;
   const { surfRT, L } = ocean;
@@ -39,7 +40,7 @@ export function createWaterPass(
       : undefined;
   type Key = keyof typeof cache;
   let pending: { key: Key; job: ReturnType<typeof scope.link> } | undefined;
-  const status = document.getElementById("activeShader")!;
+
   function fail(key: Key, error: unknown) {
     if (gl.isContextLost()) throw error;
     console.warn("Shader unavailable: " + key, error);
@@ -77,7 +78,7 @@ export function createWaterPass(
         try {
           if (!cache[key] && completion !== undefined) {
             pending = { key, job: scope.link(...variant) };
-            status.textContent = "Preparing Full · " + variant[2] + "…";
+            output.status("Preparing Full · " + variant[2] + "…", false);
             return false;
           }
           cache[key] ??= scope.prog(...variant);
@@ -122,9 +123,7 @@ export function createWaterPass(
     return atlas;
   }
 
-  const optics = Array.from(
-    document.querySelectorAll<HTMLInputElement>("#optics input"),
-  );
+  const { optics } = output;
   const supportsRocks = () => mode === "full";
   let active = "";
   function ready(shore: number, vegetation: number) {
@@ -134,9 +133,7 @@ export function createWaterPass(
     }
     if (active !== mode) {
       active = mode;
-      status.textContent = "Active: " + mode;
-      (document.getElementById("boulders") as HTMLInputElement).disabled =
-        !supportsRocks();
+      output.status("Active: " + mode, supportsRocks());
     }
     return true;
   }

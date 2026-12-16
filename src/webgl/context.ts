@@ -7,7 +7,7 @@ interface TextureOptions {
   aniso?: number;
 }
 export function createDevice(
-  canvas: HTMLCanvasElement,
+  canvas: HTMLCanvasElement | OffscreenCanvas,
   preserveDrawingBuffer: boolean,
   debug = false,
 ) {

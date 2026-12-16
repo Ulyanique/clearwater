@@ -517,3 +517,68 @@ it.each([true, false])(
     );
   },
 );
+it.each(["failed", "error"])(
+  "bounds worker requests and restores Safe on worker %s",
+  (kind) => {
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      '<script type="text/plain" id="workerSource">bundle</script>',
+    );
+    const worker = Object.assign(new EventTarget(), {
+      terminate: vi.fn(),
+      postMessage: vi.fn(),
+    });
+    vi.stubGlobal(
+      "Worker",
+      class {
+        constructor() {
+          return worker;
+        }
+      },
+    );
+    vi.stubGlobal("OffscreenCanvas", class {});
+    vi.stubGlobal(
+      "URL",
+      Object.assign(class extends URL {}, {
+        createObjectURL: vi.fn(() => "blob:test"),
+        revokeObjectURL: vi.fn(),
+      }),
+    );
+    const transferFromImageBitmap = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      canvas,
+      transferFromImageBitmap,
+    } as ImageBitmapRenderingContext);
+    const { context } = mock();
+    canvas.getContext = context;
+    const app = start(canvas, "bed", new URLSearchParams("full&quality=low"));
+    const reply = (type: string, payload = {}) =>
+      worker.dispatchEvent(
+        new MessageEvent("message", { data: { type, ...payload } }),
+      );
+    expect(context).not.toHaveBeenCalled();
+    reply("status", { message: "Active: full", rocks: true });
+    reply("ready");
+    tick(0);
+    tick(10);
+    tick(20);
+    expect(worker.postMessage).toHaveBeenCalledTimes(2);
+    reply("stats", { data: [16, 200, 150, 0.5, ""] });
+    reply("sound", { data: {} });
+    reply("frame", { bitmap: { width: 200, height: 150 } });
+    tick(30);
+    expect(worker.postMessage).toHaveBeenCalledTimes(3);
+    reply("frame", { bitmap: { width: 200, height: 150 } });
+    expect(transferFromImageBitmap).toHaveBeenCalledTimes(2);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    if (kind === "error") worker.dispatchEvent(new Event("error"));
+    else reply("failed", { message: "lost" });
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    expect(document.querySelector("[data-renderer]")).toBeNull();
+    expect(context).toHaveBeenCalledOnce();
+    expect(document.getElementById("activeShader")!.textContent).toBe(
+      "Active: safe",
+    );
+    app.dispose();
+  },
+);

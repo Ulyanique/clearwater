@@ -500,7 +500,7 @@ test("Display remains interactive while a parallel Full link is pending", async 
       return parameter.call(this, program, key);
     };
   });
-  await page.goto(url + "?safe&quality=low&shore=0");
+  await page.goto(url + "?main&safe&quality=low&shore=0");
   await page.locator("summary").click();
   await page.getByRole("button", { name: "Display" }).click();
   await page.locator("#shader").selectOption("full");
@@ -516,4 +516,50 @@ test("Display remains interactive while a parallel Full link is pending", async 
     timeout: 30000,
   });
   await expect(page.locator("#err")).toBeEmpty();
+});
+test("Full worker presents frames, exports PNG and releases the renderer on switch", async ({
+  page,
+}) => {
+  await page.goto(url + "?safe&quality=low");
+  await page.locator("summary").click();
+  await page.getByRole("button", { name: "Display" }).click();
+  const shader = page.locator("#shader");
+  await shader.selectOption("full");
+  const spawned = page.waitForEvent("worker");
+  await page.locator("#applyShader").click();
+  const worker = await spawned;
+  const screen = page.locator("canvas[data-renderer=worker]");
+  await expect(screen).toBeVisible({ timeout: 30000 });
+  await expect(screen).toHaveAttribute("width", "180");
+  await expect(page.locator("#activeShader")).toHaveText("Active: full");
+  const saved = page.waitForEvent("download");
+  await page.locator("#capture").click();
+  expect((await saved).suggestedFilename()).toBe("clearwater.png");
+  const closed = new Promise<void>((resolve) =>
+    worker.once("close", () => resolve()),
+  );
+  await shader.selectOption("lagoon");
+  await page.locator("#applyShader").click();
+  await closed;
+  await expect(screen).toHaveCount(0);
+  await expect(page.locator("#activeShader")).toHaveText("Active: lagoon");
+  await expect(page.locator("#err")).toBeEmpty();
+});
+test("can cancel Full while worker startup is blocked", async ({ page }) => {
+  await page.goto(url + "?safe&quality=low");
+  await page.locator("summary").click();
+  await page.getByRole("button", { name: "Display" }).click();
+  // Simulate a blocked driver in the worker without depending on GPU timings.
+  await page.evaluate(() => {
+    document.getElementById("workerSource")!.textContent =
+      "self.onmessage=()=>{const end=performance.now()+5000;while(performance.now()<end){}}";
+  });
+  const shader = page.locator("#shader");
+  await shader.selectOption("full");
+  await page.locator("#applyShader").click();
+  await expect(page.locator("#activeShader")).toContainText("Preparing Full");
+  await shader.selectOption("safe");
+  await page.locator("#applyShader").click();
+  await expect(page.locator("#activeShader")).toHaveText("Active: safe");
+  await expect(page.locator("canvas[data-renderer=worker]")).toHaveCount(0);
 });

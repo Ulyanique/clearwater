@@ -1,5 +1,5 @@
 export function resizeTarget<T extends { w: number; h: number }>(
-  canvas: HTMLCanvasElement,
+  canvas: HTMLCanvasElement | OffscreenCanvas,
   current: T | undefined,
   width: number,
   height: number,

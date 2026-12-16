@@ -1033,7 +1033,2019 @@ body.idle canvas {
 <div id="dbg" hidden></div>
 <div id="err" role="alert" hidden></div>
 
-    <script>
+    <script type="text/plain" id="workerSource">"use strict";
+var Clearwater = (() => {
+  var __defProp = Object.defineProperty;
+  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+  var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
+
+  // src/performance/startup.ts
+  function initialScale(width, height, dpr) {
+    return Math.min(0.65, Math.sqrt(25e4 / Math.max(1, width * height)) / dpr);
+  }
+  var Startup = class {
+    constructor() {
+      __publicField(this, "fast", 0);
+    }
+    sample(seconds, scale, goal) {
+      if (seconds <= 0) return scale;
+      if (seconds > 0.024) {
+        this.fast = 0;
+        return seconds > 0.033 ? Math.max(Math.min(0.16, scale), scale * 0.75) : scale;
+      }
+      if (++this.fast < 8) return scale;
+      this.fast = 0;
+      return Math.min(goal, scale * 1.4);
+    }
+  };
+  function frameGate(gl) {
+    let pending = null;
+    function dispose() {
+      if (pending) gl.deleteSync(pending);
+      pending = null;
+    }
+    return {
+      available() {
+        if (!pending) return true;
+        if (gl.clientWaitSync(pending, 0, 0) === gl.TIMEOUT_EXPIRED) return false;
+        dispose();
+        return true;
+      },
+      submit() {
+        pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      },
+      dispose
+    };
+  }
+
+  // src/ui/waterEffects.ts
+  var defaults = {
+    shore: 0,
+    vegetation: 72,
+    boulders: 0,
+    grass: 0,
+    leaves: 0,
+    bubbles: 0,
+    particles: 100,
+    rays: 0
+  };
+  var keys = Object.keys(defaults);
+  var beds = ["mixed", "sand", "river", "rock"];
+
+  // src/simulation/rippleWindow.ts
+  var RN = 256;
+  var RSIZE = 7;
+  var TEXEL = RSIZE / RN;
+  function shiftWindow(center, { pos, f }) {
+    const look = pos[1] < 0 ? -pos[1] / Math.max(f[1], 0.35) : -pos[1] / Math.min(f[1], -0.2);
+    return [0, 2].map((axis, i) => {
+      const cells = Math.round(
+        (pos[axis] + f[axis] * look * 0.9 - center[i]) / TEXEL
+      );
+      center[i] += cells * TEXEL;
+      return cells / RN;
+    });
+  }
+
+  // src/simulation/weather.ts
+  var calm = {
+    rain: 0,
+    wind: 0,
+    bearing: 90,
+    fog: 0,
+    lightning: false
+  };
+  var fronts = {
+    clear: { ...calm, clouds: 0 },
+    cloudy: { ...calm, clouds: 75, wind: 24, fog: 9 },
+    rain: { ...calm, clouds: 87, wind: 32, fog: 24, rain: 58 },
+    storm: { ...calm, clouds: 100, wind: 90, fog: 40, rain: 98, bearing: 115 },
+    mist: { ...calm, clouds: 42, wind: 6, fog: 82 }
+  };
+  var WeatherMotion = class {
+    constructor() {
+      __publicField(this, "x", 0);
+      __publicField(this, "z", 0);
+    }
+    sample(settings, t, dt) {
+      const angle = settings.bearing * Math.PI / 180;
+      const gust = settings.wind / 100 * (0.84 + 0.11 * Math.sin(t * 0.87) + 0.05 * Math.sin(t * 2.1));
+      const vx = gust * Math.sin(angle), vz = -gust * Math.cos(angle);
+      this.x += vx * dt;
+      this.z += vz * dt;
+      const flash = settings.lightning ? Math.exp(-(((t % 12 - 4) / 0.38) ** 2)) : 0;
+      return {
+        vx,
+        vz,
+        x: this.x,
+        z: this.z,
+        gust,
+        flash,
+        rain: settings.rain / 100,
+        fog: settings.fog / 100
+      };
+    }
+  };
+
+  // src/performance/quality.ts
+  var presets = /* @__PURE__ */ new Map([
+    ["low", 0.5],
+    ["medium", 0.72],
+    ["high", 0.9],
+    ["ultra", 1]
+  ]);
+  function qualityPlan(query, fixed, dpr) {
+    const name = query.get("quality") ?? "auto";
+    const custom = name === "custom" ? Number(query.get("scale")) : NaN;
+    const scale = custom >= 0.42 && custom <= 1 ? custom : presets.get(name);
+    return {
+      scale: scale ?? (fixed ? 1 : dpr > 1.5 ? 0.72 : 0.95),
+      adaptive: !fixed && scale === void 0,
+      glare: name !== "low" && !query.has("noglare")
+    };
+  }
+
+  // src/options.ts
+  function readOptions(query) {
+    function numeric(key) {
+      const raw = query.get(key)?.trim();
+      return raw && Number.isFinite(Number(raw)) ? Number(raw) : null;
+    }
+    const frames = numeric("frames") ?? 4;
+    return {
+      time: numeric("t"),
+      frames: Number.isSafeInteger(frames) && frames > 0 ? frames : 4,
+      yaw: numeric("yaw") ?? 0,
+      pitch: numeric("pitch") ?? -0.72
+    };
+  }
+
+  // src/input.ts
+  function projectDrop(nx, ny, B, fov, aspect, center, size) {
+    const tf = Math.tan(fov / 2);
+    const d = B.f.map((x, i) => x + nx * aspect * tf * B.r[i] + ny * tf * B.u[i]);
+    if (B.pos[1] < 0 ? d[1] <= 0.01 : !(d[1] < -0.01)) return null;
+    const t = -B.pos[1] / d[1];
+    const u = (B.pos[0] + d[0] * t - center[0]) / size + 0.5;
+    const v = (B.pos[2] + d[2] * t - center[1]) / size + 0.5;
+    if (u < 0.05 || u > 0.95 || v < 0.05 || v > 0.95) return null;
+    return [u, v, 0.022, 0.07];
+  }
+
+  // src/loop.ts
+  var AdaptiveQuality = class {
+    constructor() {
+      __publicField(this, "frames", 0);
+      __publicField(this, "averageMs", 16);
+      __publicField(this, "stalls", 0);
+    }
+    sample(dt, quality) {
+      this.stalls = dt >= 0.08 ? this.stalls + 1 : 0;
+      if (this.stalls >= 3) {
+        this.stalls = 0;
+        this.frames = 0;
+        this.averageMs = 16;
+        return Math.max(0.42, quality * 0.75);
+      }
+      this.averageMs = this.averageMs * 0.95 + Math.min(dt, 0.05) * 1e3 * 0.05;
+      if (++this.frames <= 90) return quality;
+      let next = quality;
+      if (this.averageMs > 21) next = Math.max(0.42, quality * 0.87);
+      else if (this.averageMs < 14.5) next = Math.min(1, quality * 1.06);
+      if (next !== quality) this.frames = 0;
+      return next;
+    }
+  };
+
+  // src/performance/profiler.ts
+  var passes = [
+    "Ocean FFT",
+    "Ripples",
+    "Caustics",
+    "Water",
+    "Glare",
+    "Bloom",
+    "Composite"
+  ];
+  function textureBytes(w, h, levels, bytesPerPixel) {
+    let bytes = 0;
+    for (let i = 0; i < levels; i++) {
+      bytes += w * h * bytesPerPixel;
+      w = Math.max(1, w >> 1);
+      h = Math.max(1, h >> 1);
+    }
+    return bytes;
+  }
+  function createProfiler(gl) {
+    const timer = gl.getExtension(
+      "EXT_disjoint_timer_query_webgl2"
+    );
+    const textures = /* @__PURE__ */ new Map();
+    const timings = /* @__PURE__ */ new Map();
+    const pending = /* @__PURE__ */ new Map();
+    let active = false, sampling = false, frame = 0;
+    function finish() {
+      if (active) {
+        gl.endQuery(timer.TIME_ELAPSED_EXT);
+        active = false;
+      }
+    }
+    function discard() {
+      for (const query of pending.values()) gl.deleteQuery(query);
+      pending.clear();
+    }
+    function begin() {
+      if (!timer) return;
+      sampling = false;
+      if (gl.getParameter(timer.GPU_DISJOINT_EXT)) {
+        discard();
+        timings.clear();
+        return;
+      }
+      for (const [name, query] of pending) {
+        if (!gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) continue;
+        timings.set(name, gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6);
+        gl.deleteQuery(query);
+        pending.delete(name);
+      }
+      sampling = frame++ % 7 === 0 && pending.size === 0;
+    }
+    function pass2(name) {
+      if (!sampling) return;
+      finish();
+      const query = gl.createQuery();
+      if (!query) return;
+      pending.set(name, query);
+      gl.beginQuery(timer.TIME_ELAPSED_EXT, query);
+      active = true;
+    }
+    function report() {
+      const bytes = Array.from(textures.values()).reduce((a, b) => a + b, 0);
+      const rows = [
+        `${textures.size} textures \xB7 ~${(bytes / 1048576).toFixed(1)} MiB`
+      ];
+      if (!timer) rows.push("GPU timing unavailable");
+      else {
+        rows.push("GPU \xB7 last sample");
+        for (const name of passes) {
+          const ms = timings.get(name);
+          rows.push(
+            name.padEnd(12) + (ms === void 0 ? "\u2014" : `${ms.toFixed(2)} ms`)
+          );
+        }
+      }
+      return rows.join("\n");
+    }
+    return {
+      begin,
+      pass: pass2,
+      finish,
+      report,
+      textures,
+      dispose() {
+        finish();
+        discard();
+        textures.clear();
+      }
+    };
+  }
+
+  // src/webgl/program.ts
+  function linkProgram(gl, vs, fs, name) {
+    const p = gl.createProgram();
+    if (!p) throw Error(`Cannot allocate program ${name}`);
+    const shaders2 = [];
+    function compile(type, src) {
+      const shader = gl.createShader(type);
+      if (!shader) throw Error(`Cannot allocate shader ${name}`);
+      shaders2.push(shader);
+      gl.shaderSource(shader, src);
+      gl.compileShader(shader);
+      return shader;
+    }
+    function validate(shader, src, label2) {
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        const log = gl.getShaderInfoLog(shader) || (gl.isContextLost() ? "Graphics context lost" : "Compilation failed (no driver log)");
+        const line = Number(/ERROR: \d+:(\d+)/.exec(log)?.[1]);
+        const excerpt = line ? src.split("\n").map((text, i) => `${i + 1}  ${text}`).slice(Math.max(0, line - 4), line + 2).join("\n") : "";
+        throw Error(`Shader ${label2}: ${log}
+${excerpt}`);
+      }
+    }
+    let disposed = false;
+    function dispose() {
+      if (disposed) return;
+      disposed = true;
+      gl.deleteProgram(p);
+    }
+    try {
+      const vertex = compile(gl.VERTEX_SHADER, vs);
+      const fragment = compile(gl.FRAGMENT_SHADER, fs);
+      gl.attachShader(p, vertex);
+      gl.attachShader(p, fragment);
+      gl.linkProgram(p);
+      return {
+        p,
+        dispose,
+        finish() {
+          validate(vertex, vs, name + ".vs");
+          validate(fragment, fs, name + ".fs");
+          gl.detachShader(p, vertex);
+          gl.detachShader(p, fragment);
+          if (!gl.getProgramParameter(p, gl.LINK_STATUS))
+            throw Error(`Link ${name}: ${gl.getProgramInfoLog(p)}`);
+          const u = /* @__PURE__ */ Object.create(null);
+          const count = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+          for (let i = 0; i < count; i++) {
+            const info = gl.getActiveUniform(p, i);
+            if (!info) throw Error(`Missing uniform ${i} in ${name}`);
+            u[info.name.replace(/\[0\]$/, "")] = gl.getUniformLocation(
+              p,
+              info.name
+            );
+          }
+          return { p, u };
+        }
+      };
+    } catch (error) {
+      dispose();
+      throw error;
+    } finally {
+      for (const shader of shaders2) gl.deleteShader(shader);
+    }
+  }
+  function createProgram(...args) {
+    const job = linkProgram(...args);
+    try {
+      return job.finish();
+    } catch (error) {
+      job.dispose();
+      throw error;
+    }
+  }
+
+  // src/webgl/context.ts
+  function createDevice(canvas, preserveDrawingBuffer, debug = false) {
+    const context = canvas.getContext("webgl2", {
+      antialias: false,
+      alpha: false,
+      depth: false,
+      stencil: false,
+      powerPreference: "high-performance",
+      preserveDrawingBuffer
+    });
+    if (!context) throw Error("WebGL2 is not available in this browser.");
+    const gl = context;
+    const extF32 = gl.getExtension("EXT_color_buffer_float");
+    const extF16 = gl.getExtension("EXT_color_buffer_half_float");
+    const extAniso = gl.getExtension("EXT_texture_filter_anisotropic");
+    if (!extF32 && !extF16)
+      throw Error("This GPU cannot render to floating-point textures.");
+    const profiler = debug ? createProfiler(gl) : void 0;
+    const FFT_FMT = extF32 ? gl.RGBA32F : gl.RGBA16F;
+    const prog = (vs, fs, name) => createProgram(gl, vs, fs, name);
+    function tex(w, h, fmt, {
+      filter = gl.LINEAR,
+      wrap = gl.CLAMP_TO_EDGE,
+      mip = false,
+      aniso = 0
+    } = {}) {
+      const t = gl.createTexture();
+      if (!t) throw Error("Cannot allocate texture");
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      const levels = mip ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1;
+      gl.texStorage2D(gl.TEXTURE_2D, levels, fmt, w, h);
+      gl.texParameteri(
+        gl.TEXTURE_2D,
+        gl.TEXTURE_MIN_FILTER,
+        mip ? gl.LINEAR_MIPMAP_LINEAR : filter
+      );
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+      if (aniso && extAniso)
+        gl.texParameterf(
+          gl.TEXTURE_2D,
+          extAniso.TEXTURE_MAX_ANISOTROPY_EXT,
+          Math.min(
+            aniso,
+            gl.getParameter(extAniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)
+          )
+        );
+      if (profiler)
+        profiler.textures.set(
+          t,
+          textureBytes(
+            w,
+            h,
+            levels,
+            fmt === gl.RGBA32F ? 16 : fmt === gl.RGBA16F ? 8 : 4
+          )
+        );
+      return t;
+    }
+    function freeTexture(t) {
+      profiler?.textures.delete(t);
+      gl.deleteTexture(t);
+    }
+    function rt(w, h, fmt, opts) {
+      const t = tex(w, h, fmt, opts);
+      const fb = gl.createFramebuffer();
+      try {
+        if (!fb) throw Error("Cannot allocate framebuffer");
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.framebufferTexture2D(
+          gl.FRAMEBUFFER,
+          gl.COLOR_ATTACHMENT0,
+          gl.TEXTURE_2D,
+          t,
+          0
+        );
+        const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+        if (st !== gl.FRAMEBUFFER_COMPLETE)
+          throw Error(`Incomplete framebuffer (${st}) ${w}x${h}`);
+        return { t, fb, w, h };
+      } catch (error) {
+        gl.deleteFramebuffer(fb);
+        freeTexture(t);
+        throw error;
+      }
+    }
+    function release(r) {
+      gl.deleteFramebuffer(r.fb);
+      freeTexture(r.t);
+    }
+    function bindT(unit, t) {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, t);
+    }
+    function target(r) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, r ? r.fb : null);
+      gl.viewport(0, 0, r ? r.w : canvas.width, r ? r.h : canvas.height);
+    }
+    return {
+      profiler,
+      freeTexture,
+      gl,
+      extF32,
+      FFT_FMT,
+      prog,
+      tex,
+      rt,
+      release,
+      bindT,
+      target
+    };
+  }
+
+  // src/shaders/water/vegetation.glsl?raw
+  var vegetation_default = "#if !defined(OPEN_WATER) && !defined(BARE_COAST)\nuniform sampler2D uPlants;\nuniform float uVegetation;\nconst vec2 alongBeach=vec2(.8,.6);\n// Sparse strips of grass, low scrub and pines. Positions are independent of\n// the camera; sunlight, reflections and the eye intersect the same strips.\nvec4 grove(vec3 origin,vec3 ray,float limit,bool shadow){\n  vec4 result=vec4(0.);\n  float toward=dot(ray.xz,inland);\n  if(uVegetation<=0.)return result;\n  float start=dot(origin.xz,inland)-shoreOffset();\n  if(max(start,start+limit*toward)<0.)return result;\n  for(int j=0;j<10;j++){\n    int i=toward>0.?j:9-j;\n    bool tree=i>=5,grass=i<3;\n    float row=grass?1.58+.31*float(i):tree?4.7+float(i-5)*1.76:2.56+float(i-3)*.98;\n    // Slightly skew each planting strip instead of aligning whole rows.\n    float skew=.085*sin(13.4*float(i)+1.1);\n    float along=dot(origin.xz,alongBeach);\n    float rate=toward-skew*dot(ray.xz,alongBeach);\n    if(abs(rate)<.003)continue;\n    float t=(row-start+skew*along)/rate;\n    if(t<=.005||t>=limit)continue;\n    vec3 hit=origin+ray*t;\n    float span=tree?3.25:grass?.42:1.07;\n    float shift=float(i)*17.43;\n    float across=dot(hit.xz,alongBeach)/span+shift;\n    vec2 key=vec2(floor(across),float(i)+9.);\n    float seed=hash12(key);\n    float cluster=vnoise(vec2(key.x*.43,key.y));\n    if(seed>uVegetation*(.48+cluster))continue;\n    float variant=hash12(key+6.18);\n    float center=.36+.28*hash12(key+2.71);\n    float lateral=(key.x+center-shift)*span;\n    vec2 root=inland*(row+shoreOffset()+skew*lateral)+alongBeach*lateral;\n    if(shoreDistance(root)<.97)continue;\n    float scale=.5+.59*hash12(key+12.47);\n    float height=(tree?3.84:grass?.32:.84)*scale;\n    // Follow the slope under the full width of low plants, but keep tree\n    // trunks vertical even on steep banks.\n    float ground=landHeight(tree?root:hit.xz);\n    float y=(hit.y-ground)/height+(tree?.074:grass?.13:.18);\n    if(y<0.||y>=1.)continue;\n    float wind=dot(uWind,alongBeach)+.4*dot(uWind,inland);\n    float sway=wind*(.68+.32*sin(uTime*2.1+shift+root.x))*y*y;\n    float x=(fract(across)-center)/(.92*scale)+.5-sway*(grass?.27:tree?.062:.11);\n    if(x<0.||x>1.)continue;\n    float tile=tree?floor(variant*4.):(grass?2.:0.)+floor(variant*2.);\n    vec2 atlas=(vec2(tile,tree?0.:1.)+vec2(x,y))/vec2(4.,2.);\n    float lod=clamp(log2(max(.25,.57*t/height))+(shadow?2.55:.4),0.,4.);\n    vec4 plant=textureLod(uPlants,atlas,lod);\n    if(plant.a<.018)continue;\n    float opacity=smoothstep(.035,.91,plant.a)*(1.-smoothstep(17.,57.,t));\n    vec3 pigment=plant.rgb/max(plant.a,.018);\n    pigment*=mix(vec3(.74,.86,.98),vec3(1.18,1.06,.79),seed);\n    pigment*=mix(.41,1.12,smoothstep(.18,.74,y));\n    float mist=1.-exp(-.011*t);\n    pigment=mix(pigment,vec3(.28,.34,.39),mist);\n    result+=vec4(pigment*opacity,opacity)*(1.-result.a);\n    if(result.a>.985)break;\n  }\n  return result;\n}\nfloat coastLight(vec3 p){\n  float visibility=1.;\n  // Coarse horizon test for cast shadows from dunes and rocky ridges.\n  float t=.18;\n  for(int i=0;i<8;i++){\n    vec3 q=p+uSun*t;\n    float gap=q.y-landHeight(q.xz);\n    visibility=min(visibility,smoothstep(-.07,.025,gap/t));\n    t*=1.95;\n  }\n  float shade=grove(p+vec3(0.,.015,0.),uSun,26.,true).a;\n  if(uBoulders>0. && p.y<.35 && length(p.xz-vec2(0.,-3.))<8.){\n    float reach=8.;vec3 normal;\n    if(traceStones(p+vec3(0.,.01,0.),uSun,reach,normal)>=0)visibility*=.12;\n  }\n  return mix(.13,1.,visibility*(1.-.65*shade));\n}\nvec3 vegetationView(vec3 origin,vec3 ray,float limit,vec3 background,vec3 sun){\n  vec4 plants=grove(origin,ray,min(limit,66.),false);\n  if(plants.a==0.)return background;\n  float back=pow(max(0.,dot(ray,uSun)),6.);\n  vec3 ambient=mix(vec3(.44,.56,.65),vec3(.018,.036,.078),uNight);\n  vec3 light=ambient+sun*(.14+.1*back);\n  vec3 color=plants.rgb*light;\n  return background*(1.-plants.a)+color;\n}\n#else\n#define coastLight(p) 1.\n#define vegetationView(o,r,t,c,s) c\n#endif\n";
+
+  // src/shaders/common/coast.glsl?raw
+  var coast_default = "// Signed distance along the beach slope, positive inland. All passes use\n// the same world-space shoreline, including the local depth solver.\n#ifdef OPEN_WATER\nconst float uShore=0.;\n#else\nuniform float uShore;\n#endif\nconst vec2 inland=vec2(.6,-.8);\nfloat shoreOffset(){return 1.55+24.*(1.-uShore)*(1.-uShore);}\nfloat shoreDistance(vec2 p){\n  float along=dot(p,vec2(.8,.6));\n  float bay=.61*sin(along*.59)+.27*sin(along*1.43+.8);\n  return dot(p,inland)-shoreOffset()+bay;\n}\nfloat landHeight(vec2 p){\n  float d=shoreDistance(p);\n  float beach=.16*d+.032*(vnoise(p*2.)-.5)+.077*(vnoise(p*.63)-.5);\n  if(d<2.)return beach;\n  // Rocky headlands break up the dunes. Longer wavelengths dominate inland.\n  float head=vnoise(p*.13+vec2(3.1,1.7));\n  float bluff=smoothstep(.44,.78,head)*smoothstep(2.,6.,d);\n  float hills=smoothstep(9.,42.,d)*(2.+8.*vnoise(p*.043));\n  float detail=vnoise(p*.37)+.35*vnoise(p*1.2);\n  return min(beach,1.12)+bluff*(.68+1.24*detail)+hills+.3*detail*smoothstep(2.,5.,d);\n}\n";
+
+  // src/shaders/water/beach.glsl?raw
+  var beach_default = "uniform float uWaveClock,uWaveHeight;\n// A travelling swell, damped offshore, moves the contact line up the sand.\nvec3 breaker(vec2 p){\n  float d=shoreDistance(p);\n  float phase=2.5*d-1.65*uWaveClock+.44*sin(p.x*2.);\n  float amp=.06*uWaveHeight*smoothstep(-3.,-.65,d)*(1.-smoothstep(.05,.44,d));\n  float crest=sin(phase)+.22*sin(2.*phase);\n  return amp*vec3(crest,2.5*(cos(phase)+.44*cos(2.*phase))*inland);\n}\n// Bracket the first terrain crossing, then refine the same height field\n// used by the submerged bed. Reflections use a shorter search budget.\nfloat landHit(vec3 origin,vec3 ray,float limit,int steps){\n  float facing=dot(ray.xz,inland);\n  float toBeach=shoreDistance(origin.xz);\n  if(toBeach< -2. && facing<=0.)return -1.;\n  float t=.012;\n  if(facing>0.) t=max(t,(-toBeach-2.8)/facing);\n  float last=0.;\n  for(int i=0;i<steps;i++){\n    // Always test the water endpoint. A step that overshoots a shallow\n    // crossing must not leave an isolated patch of water on dry sand.\n    t=min(t,limit);\n    vec3 q=origin+ray*t;\n    float gap=q.y-landHeight(q.xz);\n    if(gap<=0.){\n      for(int j=0;j<6;j++){\n        float mid=.5*(t+last);vec3 m=origin+mid*ray;\n        if(m.y>landHeight(m.xz))last=mid;else t=mid;\n      }\n      return t;\n    }\n    if(t>=limit) break;\n    last=t;\n    float d=shoreDistance(q.xz);\n    if(d< -3. && facing<=0.)break;\n    float stride=d<2.?max(.085,gap/max(.38-ray.y,.15)*.76):max(.095+t*.038,gap*.36);\n    t+=max(stride,(limit-t)/float(steps-i)*smoothstep(7.,18.,t));\n  }\n  return -1.;\n}\n// The upward underwater ray may encounter a rising beach before it exits\n// the water. Bracket this crossing rather than projecting through the slope.\nfloat bankHit(vec3 origin,vec3 ray,float limit){\n  if(dot(ray.xz,inland)<-.3 || shoreDistance(origin.xz)<-limit*1.8-5.)return -1.;\n  float last=0.;\n  for(int i=1;i<=14;i++){\n    float t=limit*float(i)/14.;vec3 q=origin+t*ray;\n    if(q.y+floorDepth(q.xz)<=0.){\n      for(int j=0;j<7;j++){\n        float mid=.5*(last+t);vec3 m=origin+mid*ray;\n        if(m.y+floorDepth(m.xz)>0.)last=mid;else t=mid;\n      }\n      return t;\n    }\n    last=t;\n  }\n  return -1.;\n}\nvec3 beachSand(vec2 p){\n  float grains=vnoise(p*130.);\n  float bands=sin(shoreDistance(p)*37.+4.*vnoise(p*2.));\n  return mix(vec3(.42,.29,.17),vec3(.82,.69,.46),fbm2(p*.72))*(.84+.29*grains+.035*bands);\n}\nvec3 landColor(vec3 q,vec3 ray,float dist,vec3 sun){\n  vec2 p=q.xz;\n  float d=shoreDistance(p);\n  float e=.018+.002*dist;\n  float h=landHeight(p);\n  vec3 n=normalize(vec3(h-landHeight(p+vec2(e,0.)),e,h-landHeight(p+vec2(0.,e))));\n  float wet=1.-smoothstep(.075,.23,h-.31*breaker(p).x+.018*vnoise(p*9.));\n  float rough=fbm2(p*2.6);\n  float fleck=vnoise(p*19.);\n  n=normalize(n+.14*smoothstep(2.,3.5,d)*vec3(rough-.5,0.,fleck-.5));\n  vec3 sand=beachSand(p)*(1.-.54*wet);\n  // A sparse strand line of pebbles and shell fragments above high water.\n  if(d>.25 && d<2.6 && dist<14.){\n    vec2 grid=p*8.;\n    vec2 cell=floor(grid);\n    float seed=hash12(cell+3.4);\n    float line=1.-smoothstep(.08,.58,abs(d-.86-.55*vnoise(p*1.7)));\n    vec2 local=fract(grid)-.22-.56*vec2(hash12(cell),hash12(cell+4.));\n    local.y+=local.x*(seed-.5);\n    local.y*=1.55;\n    float radius=.06+.15*hash12(cell+1.);\n    float mask=(1.-smoothstep(.7,1.,length(local)/radius))*step(seed,.05+.52*line);\n    vec3 shell=mix(vec3(.12,.085,.049),vec3(.85,.77,.59),step(.62,hash12(cell+2.)));\n    sand=mix(sand,shell*(.86-.55*local.y/radius),mask*(1.-smoothstep(6.,14.,dist)));\n  }\n  float stone=smoothstep(.35,.72,rough+.55*(1.-n.y));\n  vec3 rock=mix(vec3(.079,.053,.034),vec3(.5,.46,.34),rough);\n  float shrub=smoothstep(.47,.61,fbm2(p*.63)+.18*(fleck-.5)+.1*rough)*smoothstep(.57,.96,n.y);\n  vec3 scrub=mix(vec3(.023,.046,.013),vec3(.16,.185,.047),rough*fleck);\n  vec3 bluff=mix(rock,scrub,shrub)*(.65+.52*fleck);\n  vec3 base=mix(sand,bluff,smoothstep(1.8,4.3,d+stone+rough));\n  vec3 ambient=mix(vec3(.54,.63,.74),vec3(.02,.045,.09),uNight);\n  vec3 color=base*(ambient*(.56+.44*n.y)+sun*max(0.,dot(n,uSun))*coastLight(q)/PI);\n  float grazing=pow(1.-clamp(-dot(n,ray),0.,1.),4.);\n  color=mix(color,ambient,wet*grazing*.55);\n  return mix(color,ambient,.92*(1.-exp(-dist*.014)));\n}\nfloat washFoam(vec2 p,float depth){\n  float d=shoreDistance(p);\n  float phase=2.5*d-1.65*uWaveClock+.44*sin(p.x*2.);\n  float crest=smoothstep(.54,.94,sin(phase));\n  vec2 uv=p-inland*.14*sin(phase);\n  float froth=.53*vnoise(uv*22.)+.3*vnoise(uv*81.)+.17*vnoise(uv*6.);\n  float band=1.-smoothstep(.018,.135,depth);\n  float lace=smoothstep(.28,.72,froth+.13*band);\n  return clamp(uWaveHeight,0.,1.)*lace*max(band,crest*smoothstep(-2.4,-.44,d));\n}\n";
+
+  // src/shaders/common/noise.glsl?raw
+  var noise_default = "float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }\nfloat vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.-2.*f);\n  return mix(mix(hash12(i),hash12(i+vec2(1,0)),u.x), mix(hash12(i+vec2(0,1)),hash12(i+vec2(1,1)),u.x), u.y); }\n";
+
+  // src/shaders/common/bathymetry.glsl?raw
+  var bathymetry_default = "uniform int uBed;\n// Metres in world space: current-aligned ripples and faulted stone shelves.\nfloat sandWave(vec2 p){\n  float phase=dot(p,vec2(10.0,23.0))+4.0*vnoise(p*1.35)+1.8*sin(p.x*2.3);\n  return sin(phase)+0.18*sin(phase*2.0+0.7);\n}\nfloat fracture(vec2 p){\n  vec2 q=mat2(.85,.53,-.53,.85)*p;\n  q+=0.28*vec2(vnoise(p*1.2),vnoise(p*1.6))+0.035*vnoise(p*9.);\n  vec2 seam=abs(fract(q*vec2(.72,1.65)+0.15*sin(q.yx*3.0))-.5);\n  float fault=min(seam.x,seam.y+.14*smoothstep(.38,.7,vnoise(p*1.27)));\n  return 1.0-smoothstep(.0,.060,fault);\n}\nfloat bedRelief(vec2 p){\n  if(uBed==1)return .018*sandWave(p)+.07*vnoise(p*.85)-.32;\n  if(uBed==2)return .095*vnoise(p*3.4)+.04*vnoise(p*7.0);\n  if(uBed==3)return .33*(vnoise(p*1.5)-.5)+.021*fracture(p);\n  return 0.0;\n}\nfloat floorDepth(vec2 xz){\n  // shelving bottom: shallow near the shore behind the viewer, deeper toward open water\n  float shelf = 0.95 + 0.17*clamp(-xz.y + 1.5, 0.0, 14.0);\n  shelf += bedRelief(xz);\n  float depth=shelf + 0.30*(vnoise(xz*0.22)-0.5) + 0.10*(vnoise(xz*0.9+7.0)-0.5);\n  if(uShore>0.)depth=mix(depth,-landHeight(xz),smoothstep(-5.,-1.6,shoreDistance(xz)));\n  return depth;\n}\n";
+
+  // src/shaders/common/shoal.glsl?raw
+  var shoal_default = "// A shallow outcrop in world metres. Intersect the same clipped ellipsoids\n// for the camera, sky reflection, submerged ray and direct-light visibility bounds.\nuniform float uBoulders;\nstruct Stone { vec3 center; vec3 radius; };\nconst int STONES=10;\nconst Stone shoal[STONES]=Stone[](\n  Stone(vec3(-1.12,-.84,-2.8),vec3(.91,1.16,.77)),\n  Stone(vec3(-.42,-1.08,-3.17),vec3(.57,1.16,.59)),\n  Stone(vec3(1.55,-.96,-4.65),vec3(1.04,1.24,.87)),\n  Stone(vec3(.95,-1.36,-2.23),vec3(.62,.68,.51)),\n  Stone(vec3(-1.58,-1.18,-1.68),vec3(.50,.74,.47)),\n  Stone(vec3(1.95,-1.11,-3.78),vec3(.49,1.18,.58)),\n  Stone(vec3(.27,-1.46,-2.02),vec3(.36,.4,.34)),\n  Stone(vec3(-.47,-1.46,-1.73),vec3(.28,.36,.39)),\n  Stone(vec3(-2.35,-1.15,-3.57),vec3(.88,.93,.69)),\n  Stone(vec3(2.15,-1.54,-2.46),vec3(.81,.89,.68))\n);\nStone stoneAt(int i){\n  Stone b=shoal[i];\n  // Grow from below the bed, so smaller settings never levitate.\n  float size=uBoulders; // precomputed growth shared with the ripple solver\n  b.center.y-=(1.0-size)*2.85;\n  b.radius.xz*=.62+.38*size;\n  return b;\n}\nvoid clipStone(vec3 p,vec3 d,vec3 plane,float limit,inout float nearT,inout float farT,inout vec3 normal){\n  float slope=dot(plane,d), gap=limit-dot(plane,p);\n  if(abs(slope)<1e-6){if(gap<0.)farT=-1.;return;}\n  float t=gap/slope;\n  if(slope>0.) farT=min(farT,t);\n  else if(t>nearT){nearT=t;normal=plane;}\n}\nint traceStones(vec3 origin,vec3 ray,inout float distanceToHit,out vec3 normal){\n  int hit=-1;normal=vec3(0.,1.,0.);\n  // Conservative segment bounds in metres. The entire shoal moves down as\n  // it shrinks. Reject parallel and vertical misses without dividing by ray.\n  vec3 endPoint=origin+ray*distanceToHit;\n  float drop=(1.-uBoulders)*2.85;\n  if(any(lessThan(max(origin,endPoint),vec3(-3.24,-2.61-drop,-5.53)))||\n     any(greaterThan(min(origin,endPoint),vec3(2.97,.33-drop,-1.20))))return -1;\n  for(int i=0;i<STONES;i++){\n    Stone b=stoneAt(i);\n    vec3 p=(origin-b.center)/b.radius, d=ray/b.radius;\n    float a=dot(d,d),v=dot(p,d),disc=v*v-a*(dot(p,p)-1.);\n    if(disc<0.)continue;\n    float root=sqrt(disc),lo=(-v-root)/a,hi=(-v+root)/a;\n    if(hi<=0.||lo>=distanceToHit)continue;\n    vec3 local=p+d*lo;\n    float signX=(i%2==0)?1.:-1.;\n    float lean=.22*sin(float(i)*13.7+1.);\n    clipStone(p,d,vec3(.28*signX,1.,lean),.96,lo,hi,local);\n    clipStone(p,d,vec3(.22,.93,-.51),.98,lo,hi,local);\n    clipStone(p,d,vec3(-.86*signX,.51,.37),.91,lo,hi,local);\n    clipStone(p,d,vec3(.34*signX,.52,.88),.93,lo,hi,local);\n    if(lo>.0005&&lo<min(hi,distanceToHit)){\n      vec3 rounded=p+d*lo;\n      normal=normalize(mix(local,rounded,.48)/b.radius);distanceToHit=lo;hit=i;\n    }\n  }\n  return hit;\n}\n";
+
+  // src/shaders/water/dive.glsl?raw
+  var dive_default = "uniform float uEntry;\n// Keep the virtual lens clear of the bottom and emergent stone surfaces.\nvec3 lensPosition(){\n  vec3 eye=uCam;\n  if(eye.y<.4||uShore>0.){\n    float path=1.+floorDepth(eye.xz);vec3 normal;\n    if(uBoulders>0.)traceStones(vec3(eye.x,1.,eye.z),vec3(0.,-1.,0.),path,normal);\n    eye.y=max(eye.y,1.-path+.065);\n  }\n  return eye;\n}\nvec3 interfaceSample(vec2 p){\n  const mat2 m=mat2(.8,-.6,.6,.8);\n  vec3 a=textureLod(uSurf,p/uL,0.).xyz;\n  vec3 b=textureLod(uSurf,m*p/(uL*.41)+.37,0.).xyz;\n  vec3 r=textureLod(uRip,(p-uRipCenter)/uRipSize+.5,0.).xyz;\n  if(uShore>0.)a+=breaker(p);\n  return a+vec3(.041*b.x,.1*transpose(m)*b.yz)+r;\n}\n// Below water, the first interface is either the ceiling or a solid.\n// A ceiling ray has a reflected leg back toward the bed, plus transmission\n// to air only inside the local critical angle of the moving wave normal.\nfloat ceilingHit(vec3 eye,vec3 rd,out vec3 normal){\n  normal=vec3(0.,-1.,0.);\n  if(rd.y<=.001)return 0.;\n  float t=max(.001,-eye.y/rd.y);\n  vec3 surface;\n  for(int i=0;i<4;i++){\n    surface=interfaceSample(eye.xz+t*rd.xz);\n    t=clamp((surface.x-eye.y)/rd.y,.001,32.);\n  }\n  if(uShore>0. && bankHit(eye,rd,t)>0.)return 0.;\n  if(uBoulders>0.){\n    float limit=t;vec3 hitN;\n    if(traceStones(eye,rd,limit,hitN)>=0)return 0.;\n  }\n  normal=normalize(vec3(surface.y,-1.,surface.z));\n  return t;\n}\nvec3 waterWindow(vec3 reflected,vec3 dir,vec3 normal,vec3 sun,vec3 origin){\n  float F=fresnel(-dot(dir,normal),1./IOR);\n  if(F>=1.)return reflected;\n  vec3 air=refract(dir,normal,IOR);\n  vec3 light=sky(air)+(1.-uMoon)*sun*18.*smoothstep(.99996,.999985,dot(air,uSun));\n  if(uShore>0.){\n    float land=landHit(origin,air,80.,24);\n    if(land>0.)light=landColor(origin+air*land,air,land,sun);\n    light=vegetationView(origin,air,land>0.?land:80.,light,sun);\n  }\n  return mix(light,reflected,F);\n}\n// Near-lens air released on entry. Each rising ring fades independently.\nvec3 entryBubbles(vec3 col,vec3 light){\n  vec2 p=(vUv-.5)*vec2(uAspect,1.);\n  float age=1.-uEntry;\n  for(int i=0;i<18;i++){\n    float seed=float(i)+1.;\n    float size=.007+.029*hash12(vec2(seed,3.));\n    vec2 center=vec2((hash12(vec2(seed,5.))-.5)*uAspect,-.55+.68*hash12(vec2(seed,7.)));\n    center+=vec2(.038*sin(age*9.+seed),age*(.72+12.*size));\n    vec2 d=(p-center)/size;\n    float radius=length(d);\n    float rim=1.-smoothstep(.03,.23,abs(radius-.82));\n    float spark=1.-smoothstep(.02,.32,length(d-vec2(-.4,.48)));\n    col=mix(col,light*(.34+spark),uEntry*(.56*rim+.75*spark));\n  }\n  return col;\n}\n";
+
+  // src/shaders/water/grass.glsl?raw
+  var grass_default = "uniform float uGrass;\n// Intersect narrow ribbons rooted on parallel rows. In each row only the\n// nearest clump can overlap a ray. Test against the submerged hit distance.\nfloat seaGrass(vec3 origin,vec3 ray,inout float path){\n  vec3 endPoint=origin+ray*path;\n  vec2 axis=abs(ray.z)>abs(ray.x)?vec2(0.,1.):vec2(1.,0.);\n  float result=0.;\n  for(int pass=0;pass<2;pass++){\n    if(pass==1)axis=axis.yx;\n    float slope=dot(ray.xz,axis);\n    if(abs(slope)<.06)continue;\n    vec2 crossAxis=axis.yx;\n    float row=floor(dot(endPoint.xz,axis)*4.);\n    for(int i=-2;i<=2;i++){\n      float line=(row+float(i)+.5)*.25;\n      line+=.13*(hash12(axis*line+7.)-.5);\n      float t=(line-dot(origin.xz,axis))/slope;\n      if(t<=0.||t>path)continue;\n      vec3 q=origin+t*ray;\n      float along=dot(q.xz,crossAxis);\n      vec2 root=axis*line+crossAxis*((floor(along*2.)+.5)*.5);\n      float seed=hash12(root*13.4+1.);\n      root+=crossAxis*.09*(hash12(root+5.7)-.5);\n      if(seed>uGrass*.23||vnoise(root*1.25)<.38)continue;\n      float height=q.y+floorDepth(root);\n      if(height<0.||height>.42)continue;\n      float x=along-dot(root,crossAxis);\n      float sway=.18*sin(uTime*1.6+root.x*3.+root.y)+.19*dot(uWind,crossAxis);\n      for(int j=0;j<7;j++){\n        float blade=float(j)-3.;\n        float h=height/(.17+.24*hash12(root+blade));\n        if(h>1.)continue;\n        float center=blade*(.009+.035*h)+height*h*sway+.012*sin(h*5.+blade)*h;\n        if(abs(x-center)<.011*(1.-h*h)){\n          path=t;result=.12+.8*h;break;\n        }\n      }\n    }\n  }\n  return result;\n}\n";
+
+  // src/shaders/water/boulders.glsl?raw
+  var boulders_default = "uniform sampler2D uField;\nvec3 granite(vec3 p,inout vec3 n){\n  vec2 uv=p.xz+vec2(.37,.79)*p.y;\n  uv+=.055*vec2(vnoise(uv*12.),vnoise(uv*8.+3.));\n  float bands=fbm2(uv*5.0+vec2(0.,p.y*8.));\n  float grain=.55*vnoise(uv*95.)+.45*vnoise(uv*32.);\n  float vein=1.-smoothstep(.0,.032,abs(bands-.55));\n  vec3 stone=mix(vec3(.046,.042,.037),vec3(.39,.34,.28),bands*bands);\n  stone=(stone+.075*vein)*(.62+.76*grain);\n  float moss=smoothstep(.48,.72,fbm2(uv*2.3))*smoothstep(.03,.27,-p.y);\n  n=normalize(n+vec3(grain-.5,bands-.5,vnoise(uv*41.)-.5)*.26);\n  return mix(stone,stone*vec3(.56,.82,.29),moss);\n}\nvec3 exposedStone(vec3 p,vec3 n,vec3 view,vec3 sun){\n  vec3 base=granite(p,n);\n  vec2 uv=(p.xz-uRipCenter)/uRipSize+.5;\n  vec4 local=textureLod(uField,uv,0.);\n  float line=textureLod(uSurf,p.xz/uL,0.).r+local.r+.065*local.a;\n  float wet=1.-smoothstep(.012,.125,p.y-line+.025*vnoise(p.xz*30.));\n  float glint=pow(max(0.,dot(reflect(-uSun,n),view)),48.);\n  vec3 ambient=mix(vec3(.62,.71,.82),vec3(.025,.04,.09),uNight);\n  return base*(1.-.43*wet)*(ambient+sun*max(0.,dot(n,uSun))/PI)+wet*sun*glint*.13;\n}\n// Contact darkening and sediment collect around the buried bases.\n// Approximate penumbra from the minimum scaled ray distance to each rock.\nfloat stoneContact(vec3 p,int own,vec3 light,float path,out float visibility){\n  visibility=1.;\n  float gap=1.;\n  for(int i=0;i<STONES;i++){\n    if(i==own)continue;\n    Stone b=stoneAt(i);\n    vec3 q=(p-b.center)/b.radius,d=light/b.radius;\n    gap=min(gap,(length(q)-1.)*b.radius.x);\n    float t=clamp(-dot(q,d)/dot(d,d),0.,path);\n    float separation=(length(q+t*d)-.97)*b.radius.x;\n    float width=.025+.065*t;\n    visibility=min(visibility,smoothstep(-width,width,separation));\n  }\n  return 1.-smoothstep(.0,.24,gap);\n}\n";
+
+  // src/shaders/water/underwater.glsl?raw
+  var underwater_default = "uniform float uParticles, uBubbles, uRays;\nuniform int uLayers;\nvec3 suspended(vec3 under, vec3 P, vec3 tr, float s, vec3 SIG_T, vec3 SUN, float Ts){\n  // suspended specks at three depths: tiny sunlit particles that give the water column volume\n  if(uParticles>0.0) for (int k=0;k<3;k++){\n    float dz = 0.22 + 0.38*float(k);\n    float tt = dz / max(-tr.y, 0.05);\n    vec2 q = (P.xz + tr.xz*tt)*48.0 + vec2(uTime*(0.05+0.03*float(k)), uTime*0.02) + float(k)*17.0;\n    vec2 id = floor(q), f = fract(q) - 0.5;\n    float r = hash12(id + float(k)*13.1);\n    vec2 of = vec2(hash12(id+3.1), hash12(id+7.7)) - 0.5;\n    float fw = fwidth(q.x) + fwidth(q.y);\n    float dot_ = smoothstep(0.10 + fw, 0.0, length(f - of*0.6)) * step(1.0-0.012*uParticles, r) * step(tt, s);\n    float fade = exp(-SIG_T.g*tt*2.0) * smoothstep(1.2, 0.3, fw);\n    under += dot_ * fade * SUN * Ts * 0.022 * mix(vec3(0.9,1.0,0.95), vec3(0.4,0.35,0.3), step(0.992, r));\n  }\n\n  return under;\n}\n// Integrate excess focused light along the refracted view ray. Project each\n// point along the transmitted sunlight to the caustics reference plane.\nvec3 shafts(vec3 P,vec3 tr,float path,vec3 sunT,vec3 extinction){\n  float stride=path/float(uLayers);\n  vec3 light=vec3(0.0);\n  for(int i=0;i<uLayers;i++){\n    float t=(float(i)+0.5)*stride;\n    vec3 q=P+t*tr;\n    vec2 focus=q.xz+sunT.xz*(uDepth+q.y)/(-sunT.y);\n    float beam=textureLod(uCaus,(focus-uCausShift)/uL,2.0).g;\n    light+=exp(-extinction*(t+max(-q.y,0.0)/(-sunT.y)))*clamp(beam-1.05,0.0,3.0);\n  }\n  return light*stride*uRays*SIG_S*1.6;\n}\n\n// Rising depth slices, clipped at the bed. Each cell holds a small spherical\n// lens with a reflective rim and a refracted sample of the pebble texture.\nvec3 bubbles(vec3 col,vec3 P,vec3 tr,float path,vec3 extinction,vec3 light){\n  for(int i=0;i<uLayers;i++){\n    float layer=float(i);\n    float phase=fract(uTime*(0.16+0.013*layer)+layer*0.618+0.31);\n    float t=1.5*(1.0-phase)/max(-tr.y,0.05);\n    if(t>=path) continue;\n    vec2 p=(P.xz+t*tr.xz)*3.0+layer*9.3;\n    vec2 cell=floor(p);\n    float seed=hash12(cell+7.4);\n    if(seed>uBubbles*0.32) continue;\n    vec2 center=0.21+0.58*vec2(hash12(cell),hash12(cell+2.8));\n    center.x+=0.07*sin(4.0*uTime+seed*52.0);\n    vec2 d=(fract(p)-center)/(0.028+0.047*hash12(cell+5.7));\n    float r=dot(d,d);\n    if(r>1.0) continue;\n    float fade=smoothstep(0.0,0.1,min(phase,1.0-phase))*smoothstep(0.0,0.12,path-t);\n    vec3 right=normalize(cross(tr,vec3(0.,0.,1.)));\n    vec3 normal=right*d.x+cross(tr,right)*d.y-tr*sqrt(1.0-r);\n    vec3 bend=refract(tr,normal,IOR);\n    vec3 bed=textureLod(uPeb,(P.xz+t*tr.xz+bend.xz*(path-t))/0.78,1.0).rgb;\n    float glint=pow(max(dot(normal,normalize(uSun-tr)),0.0),30.0);\n    vec3 lens=light*exp(-extinction*t)*(0.055*bed+0.11*r*r+0.55*glint);\n    col=mix(col,lens,fade*(1.0-smoothstep(0.78,1.0,r))*0.85);\n  }\n  return col;\n}\n";
+
+  // src/shaders/common/fullscreen.vert?raw
+  var fullscreen_default = "#version 300 es\nlayout(location=0) in vec2 p; out vec2 vUv;\nvoid main(){ vUv = p*.5+.5; gl_Position = vec4(p,0.,1.); }\n";
+
+  // src/shaders/common/header.glsl?raw
+  var header_default = "#version 300 es\nprecision highp float; precision highp sampler2D; precision highp int;\nin vec2 vUv; out vec4 o;\n";
+
+  // src/shaders/water/surface.glsl?raw
+  var surface_default = "uniform sampler2D uSurf, uCaus, uPeb, uRip;\nuniform vec3 uCam, uR, uU, uF, uSun;\nuniform float uTanF, uAspect, uL, uDepth, uTime, uRipSize;\nuniform vec2 uCausShift, uRipCenter;\n\nconst float IOR = 1.3335;\nconst vec3 SIG_A = vec3(0.40, 0.074, 0.088);\nconst vec3 SIG_S = vec3(0.028, 0.052, 0.068);\nuniform float uDensity;\nconst vec3 DAYLIGHT = vec3(1.0, 0.90, 0.74) * 6.0;\nconst float PI = 3.14159265359;\n";
+
+  // src/shaders/water/leaves.glsl?raw
+  var leaves_default = "uniform float uLeaves;\n// Advect a sparse grid in world space. Keep each blade inside its cell.\nvec3 floatLeaves(vec3 water,vec2 world,vec2 slope,float dist,vec3 sun,vec3 ambient){\n  vec2 grid=(world-0.065*uDrift-vec2(0.012,0.006)*uTime)*1.65;\n  vec2 id=floor(grid);\n  float seed=hash12(id+3.73);\n  if(seed>=uLeaves) return water;\n  vec2 p=fract(grid)-0.25-0.5*vec2(hash12(id+1.3),hash12(id+4.1));\n  float a=hash12(id+7.1)*6.28+0.35*sin(uTime*0.85+seed*31.0)+slope.x;\n  p=mat2(cos(a),sin(a),-sin(a),cos(a))*p/(0.09+0.065*hash12(id+8.2));\n  p.y+=0.08*(p.x*p.x-1.0);\n  float edge=abs(p.y)-0.42*(1.0-p.x*p.x)*(1.0+0.15*clamp(p.x,-1.,1.));\n  float aa=0.012+0.015*dist;\n  float mask=1.0-smoothstep(-aa,aa,edge);\n  float vein=1.0-smoothstep(0.01,0.04+aa,abs(p.y));\n  vec3 pigment=mix(vec3(0.18,0.28,0.035),vec3(0.76,0.29,0.035),hash12(id+5.4));\n  vec3 blade=pigment*(0.85+0.15*sign(p.y)+0.42*vein)*(ambient+sun*max(0.0,dot(normalize(vec3(-slope.x,1.,-slope.y)),uSun)))/PI;\n  return mix(water,blade,mask*(1.0-smoothstep(4.,7.,dist)));\n}\n";
+
+  // src/shaders/water/weather.glsl?raw
+  var weather_default = "uniform vec2 uWind, uDrift;\nuniform float uNight, uRain, uFog, uFlash;\n\n// Project falling streaks along the camera's horizontal axis. The two\n// layers move at different speeds; actual impacts live in the wave solver.\nfloat rainLayer(vec2 uv, float scale, float rate, float lean){\n  vec2 p = vec2(uv.x + lean*uv.y,uv.y)*vec2(58.0,7.0)*scale;\n  p.y += uTime*rate;\n  vec2 cell=floor(p), local=fract(p);\n  float seed=hash12(cell+scale*13.0);\n  float x=abs(local.x-(0.2+0.6*hash12(cell+2.0)));\n  float y=abs(local.y-0.5);\n  float width=0.045+0.035*seed;\n  return step(1.0-0.36*uRain,seed)*(1.0-smoothstep(0.0,width,x))*(1.0-smoothstep(0.0,0.29,y));\n}\nvec3 weatherColor(vec3 col, vec3 ray, float dist, float skyMask){\n  vec3 air=mix(vec3(0.48,0.57,0.63),vec3(0.026,0.049,0.093),uNight);\n  float range=mix(min(dist,180.0),180.0,skyMask);\n  float mist=1.0-exp(-range*(0.19*uFog*uFog+0.009*uRain));\n  col=mix(col,air,mist*(1.0-0.52*smoothstep(0.0,0.65,ray.y)));\n  if(uRain>0.0){\n    vec2 uv=(vUv-0.5)*vec2(uAspect,1.0);\n    float lean=dot(uWind,uR.xz)*0.48;\n    float rain=rainLayer(uv,1.0,8.0,lean)+rainLayer(uv,1.85,12.0,lean)*0.72;\n    col+=air*rain*(0.24+0.52*uRain);\n  }\n  return col+uFlash*vec3(0.27,0.32,0.45)*(0.25+mist+skyMask*0.55);\n}\n";
+
+  // src/shaders/water/atmosphere.glsl?raw
+  var atmosphere_default = "float ridge(float a){ // periodic headland silhouette, elevation in radians (~1.5-4 deg)\n  return 0.040 + 0.016*sin(a*2.0+0.7) + 0.011*sin(a*5.0+2.1) + 0.006*sin(a*11.0+0.3) + 0.003*sin(a*23.0+1.7);\n}\nfloat fbm2(vec2 p){ float v=0., a=0.5; for(int i=0;i<4;i++){ v+=a*vnoise(p); p=p*2.03+17.1; a*=0.5; } return v; }\nuniform float uMoon, uPower, uClouds;\n\n// Project the visible hemisphere to a disk; no azimuth seam at the poles.\nfloat stars(vec3 d){\n  vec2 p = d.xz/(1.0+max(d.y,0.0))*82.0;\n  vec2 cell = floor(p);\n  float seed = hash12(cell);\n  vec2 offset = vec2(hash12(cell+2.7),hash12(cell+19.3));\n  float radius = length(fract(p)-mix(vec2(0.2),vec2(0.8),offset));\n  float core = 1.0-smoothstep(0.0,0.14,radius);\n  return smoothstep(0.92,1.0,seed)*core*smoothstep(0.04,0.26,d.y);\n}\nfloat cloudLayer(vec3 d){\n  vec2 p = d.xz/(max(d.y,0.0)+0.12)*1.6 + uTime*vec2(0.012,0.004) - 0.12*uDrift;\n  float f = fbm2(p);\n  return smoothstep(0.62,0.87,f+uClouds*0.46)*smoothstep(0.0,0.2,uClouds)*smoothstep(0.015,0.14,d.y);\n}\nvec3 sky(vec3 d){\n  float e = d.y;\n  float mu = dot(d, uSun);\n  vec3 zen = vec3(0.11, 0.27, 0.62), hor = vec3(0.66, 0.78, 0.90);\n  float dawn = 1.0-smoothstep(0.14,0.47,uSun.y);\n  hor = mix(hor, vec3(1.18,0.61,0.37), dawn);\n  zen = mix(zen, vec3(0.18,0.15,0.35), dawn);\n  hor = mix(hor,vec3(0.027,0.053,0.115),uNight);\n  zen = mix(zen,vec3(0.002,0.006,0.027),uNight);\n  vec3 c = mix(hor, zen, pow(clamp(e,0.,1.), 0.42));\n  c += (1.0-uMoon)*uPower*vec3(1.0, 0.86, 0.66) * (0.22*pow(max(mu,0.),6.) + 0.30*pow(max(mu,0.),64.) + 1.6*pow(max(mu,0.),2400.));\n  if(uNight>0.0) c += vec3(0.68,0.8,1.0)*stars(d)*uNight*uNight;\n  if(uMoon>0.0){\n    float disc=1.0-smoothstep(0.013,0.016,length(d-uSun));\n    float glow=pow(max(mu,0.0),125.0);\n    c+=vec3(0.62,0.78,1.0)*uPower*(disc*3.8+glow*0.18);\n  }\n  if(uClouds>0.0){\n    float cloud=cloudLayer(d);\n    vec3 lit=mix(vec3(1.0,1.08,1.13),vec3(1.55,0.73,0.40),dawn);\n    lit=mix(lit,vec3(0.045,0.066,0.13),uNight);\n    c=mix(c,lit*(1.2-0.52*cloud+0.65*pow(max(mu,0.0),8.0)),cloud*0.88);\n  }\n  // distant headland: pine canopy over pale limestone, softened by ~2 km of air\n  float a = atan(d.z, d.x);\n  float r = ridge(a) + 0.0045*(vnoise(vec2(a*260.0, 0.0))-0.5) + 0.002*(vnoise(vec2(a*900.0, 3.0))-0.5);\n  float back = smoothstep(-0.3, 0.95, dot(normalize(vec2(d.x,d.z)+1e-5), normalize(vec2(uSun.x,uSun.z))));\n  float u = clamp(e / max(r, 1e-3), 0.0, 1.0);\n  vec2 q = vec2(a*420.0, e*420.0);\n  float tex = fbm2(q);\n  vec3 pine = vec3(0.045, 0.070, 0.042) * (0.6 + 0.8*tex);\n  vec3 rock = vec3(0.30, 0.28, 0.23) * (0.55 + 0.7*fbm2(q*1.7+5.0));\n  float cliff = smoothstep(0.42, 0.18, u + 0.25*(tex-0.5)) * smoothstep(0.35, 0.75, vnoise(vec2(a*18.0, 1.0)));\n  vec3 land = mix(pine, rock, cliff);\n  land *= 1.0-0.96*uNight;\n  land *= mix(1.0, 0.45, back);                         // backlit toward the sun\n  land = mix(land, hor*0.92, 0.38 + 0.25*back);          // aerial perspective\n  float w = fwidth(e)*1.2 + 2e-4;\n  c = mix(c, land, smoothstep(r+w, r-w, e) * step(-0.3, e));\n  c *= 1.0-0.55*uRain;\n  c += uFlash*vec3(0.26,0.33,0.54);\n  return c;\n}\n";
+
+  // src/shaders/water/sampling.glsl?raw
+  var sampling_default = "vec4 texBS(sampler2D t, vec2 uv){ // cubic B-spline filtering in 4 bilinear taps: smooth slopes -> smooth highlights\n  vec2 ts = vec2(textureSize(t,0)); vec2 p = uv*ts - 0.5; vec2 f = fract(p); p = floor(p);\n  vec2 f2 = f*f, f3 = f2*f;\n  vec2 w0 = (-f3 + 3.0*f2 - 3.0*f + 1.0)/6.0, w1 = (3.0*f3 - 6.0*f2 + 4.0)/6.0;\n  vec2 w2 = (-3.0*f3 + 3.0*f2 + 3.0*f + 1.0)/6.0, w3 = f3/6.0;\n  vec2 g0 = w0+w1, g1 = w2+w3; vec2 h0 = (w1/g0 - 0.5 + p)/ts, h1 = (w3/g1 + 1.5 + p)/ts;\n  return (texture(t, vec2(h0.x,h0.y))*g0.x + texture(t, vec2(h1.x,h0.y))*g1.x)*g0.y\n       + (texture(t, vec2(h0.x,h1.y))*g0.x + texture(t, vec2(h1.x,h1.y))*g1.x)*g1.y;\n}\n";
+
+  // src/shaders/water/seabed.glsl?raw
+  var seabed_default = "vec3 pebbles(vec2 x, float sc, out float hgt){\n  vec2 uv = x / (vec2(0.78, 0.78)*sc);\n  vec2 dx = dFdx(uv), dy = dFdy(uv);\n  float k = vnoise(x*0.85);\n  float l = k*8.0; float ia = floor(l), f = fract(l);\n  vec2 oa = sin(vec2(3.0,7.0)*ia), ob = sin(vec2(3.0,7.0)*(ia+1.0));\n  vec3 a = textureGrad(uPeb, uv+oa, dx, dy).rgb, b = textureGrad(uPeb, uv+ob, dx, dy).rgb;\n  float s = dot(a-b, vec3(1));\n  float m = smoothstep(0.2, 0.8, f - 0.1*s);\n  // coarse luminance as pseudo-height (pale stone tops, dark gaps)\n  vec3 ca = textureGrad(uPeb, uv+oa, dx*6.0, dy*6.0).rgb, cb = textureGrad(uPeb, uv+ob, dx*6.0, dy*6.0).rgb;\n  hgt = dot(mix(ca,cb,m), vec3(0.3,0.55,0.15));\n  return mix(a, b, m);\n}\n\nvec3 coastalMix(vec2 p,out float hgt){\n  // bottom made of zones: fine pebbles, coarse cobbles, and sand that fills the gaps first\n  float hgt2;\n  vec3 pf = pebbles(p, 1.0, hgt);\n  vec3 pc = pebbles(p.yx*vec2(-1.0,1.0) + 5.3, 1.7, hgt2);\n  float coarse = smoothstep(0.45, 0.62, fbm2(p*0.21 + 40.0));\n  vec3 alb = mix(pf, pc, coarse); hgt = mix(hgt, hgt2, coarse);\n  float zone = fbm2(p*0.16 + 3.0) + 0.10*(vnoise(p*2.5)-0.5);\n  float sandM = smoothstep(hgt + 0.02, hgt + 0.16, (zone - 0.46)*1.6);\n  float marks = 0.5 + 0.5*sin(dot(p, vec2(0.93, 0.37))*16.0 + 3.0*vnoise(p*0.8));\n  vec3 sand = vec3(0.60, 0.55, 0.44) * (0.82 + 0.22*vnoise(p*40.0) + 0.10*marks);\n  sand = sand*sand*1.4; // to linear-ish, matching the texture\n  alb = mix(alb, sand, sandM); hgt = mix(hgt, 0.42 + 0.05*marks, sandM);\n  alb = mix(vec3(dot(alb,vec3(0.3,0.55,0.15))), alb, 0.8) * vec3(1.10, 1.0, 0.86);\n  // large-scale variation: sun-bleached patches, darker weedy hollows, a hint of olive film\n  float big = vnoise(p*0.45) * 0.65 + vnoise(p*1.3+3.1) * 0.35;\n  float weed = smoothstep(0.55, 0.85, vnoise(p*0.32 + 11.0));\n  alb *= mix(0.62, 1.22, big);\n  alb = mix(alb, alb*vec3(0.55, 0.62, 0.40), weed*0.7); alb = mix(vec3(0.30,0.29,0.27), pow(alb, vec3(1.2)), 0.72) * 0.6;\n\n  return alb;\n}\nvec3 bedColor(vec2 p,out float hgt){\n  if(uBed==0)return coastalMix(p,hgt);\n  if(uBed==1){\n    float wave=sandWave(p);\n    float grain=vnoise(p*85.0);\n    float fine=1.0-smoothstep(.005,.03,length(fwidth(p)));\n    float silt=fbm2(p*.56);\n    hgt=.44-.11*wave;\n    return mix(vec3(.35,.245,.135),vec3(.73,.63,.44),silt)*(.95-.14*wave+fine*.38*(grain-.5));\n  }\n  if(uBed==2){\n    float h2;\n    vec3 stones=pebbles(p,2.8,hgt);\n    vec3 gravel=pebbles(p.yx+2.5,.65,h2);\n    float fill=smoothstep(.12,.37,hgt+.16*(vnoise(p*1.8)-.5));\n    hgt=mix(h2*.48,hgt,fill);\n    return mix(gravel,stones,fill)*mix(vec3(.58,.6,.56),vec3(.28,.39,.19),smoothstep(.53,.76,fbm2(p*1.2)));\n  }\n  float gap=fracture(p);\n  float mineral=fbm2(p*4.0);\n  float veins=1.0-smoothstep(.0,.035,abs(fbm2(p*2.1)-.53));\n  hgt=.48-.39*gap;\n  return (mix(vec3(.044,.045,.052),vec3(.27,.235,.19),mineral)+.08*veins)*(.95-.68*gap)*(.82+.36*vnoise(p*50.));\n}\n";
+
+  // src/shaders/water/fresnel.glsl?raw
+  var fresnel_default = "float fresnel(float ci, float n){\n  ci = clamp(ci, 0.0, 1.0);\n  float st2 = (1.0-ci*ci)/(n*n); if (st2 >= 1.0) return 1.0;\n  float ct = sqrt(1.0-st2);\n  float rs = (ci - n*ct)/(ci + n*ct), rp = (n*ci - ct)/(n*ci + ct);\n  return 0.5*(rs*rs + rp*rp);\n}\n";
+
+  // src/shaders/water/water.frag?raw
+  var water_default = "uniform float uTint, uCaustic;\nvoid main(){\n  vec3 SUN = DAYLIGHT * mix(vec3(1.12, 0.62, 0.36), vec3(1.), smoothstep(0.14,0.47,uSun.y));\n  SUN = mix(SUN,vec3(0.035,0.065,0.135),uMoon)*uPower;\n  if(uClouds>0.0) SUN*=1.0-0.86*cloudLayer(uSun);\n  SUN *= 1.0-0.80*uRain;\n  vec2 ndc = vUv*2.0-1.0;\n  vec3 rd = normalize(uF + ndc.x*uAspect*uTanF*uR + ndc.y*uTanF*uU);\n  vec3 eye=lensPosition();\n  // A finite near plane lets a single wave cut across the lens.\n  if(abs(eye.y)<.18)eye+=rd*.065*(1.-smoothstep(.08,.18,abs(eye.y)));\n  float waterline=eye.y<.4?interfaceSample(eye.xz).x:0.;\n  bool submerged=eye.y<waterline;\n  vec3 wd = rd; wd.y = min(wd.y, -0.0015); wd = normalize(wd);\n\n  vec3 P,tr,refl,spec;\n  vec2 slope;\n  float dist,F,nl;\n  if(!submerged){\n    // ---- surface intersection (height field, fixed-point) ----\n    float t = (waterline-eye.y) / wd.y;\n    vec2 xz; vec4 A; vec4 B; vec4 R;\n    const mat2 M = mat2(0.8, -0.6, 0.6, 0.8);\n    const float SC = 0.41, WB = 0.10;\n    float hsum = 0.0;\n    for (int i=0;i<3;i++){\n      xz = eye.xz + wd.xz*t;\n      A = texture(uSurf, xz/uL);\n      B = texture(uSurf, (M*xz)/(uL*SC) + 0.37);\n      vec2 ruv = (xz - uRipCenter)/uRipSize + 0.5;\n      R = texture(uRip, ruv);\n      hsum = A.x + WB*SC*B.x + R.x;\n      if(uShore>0.)hsum+=breaker(xz).x;\n      t = max(.0001,(hsum - eye.y) / wd.y);\n    }\n    P = eye + wd*t;\n    A = texBS(uSurf, P.xz/uL);\n    B = texBS(uSurf, (M*P.xz)/(uL*SC) + 0.37);\n    slope = A.yz + WB*(transpose(M)*B.yz) + R.yz;\n    const mat2 M2 = mat2(0.28, 0.96, -0.96, 0.28);\n    vec4 Cm = texture(uSurf, (M2*P.xz)/(uL*0.13) + 0.71);\n    slope += 0.13*exp(-t*0.18)*(transpose(M2)*Cm.yz);\n    if(uShore>0.)slope+=breaker(P.xz).yz;\n    float var = max(A.w - dot(A.yz,A.yz), 0.0) + WB*WB*max(B.w - dot(B.yz,B.yz), 0.0);\n    vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));\n    dist = t;\n\n    vec3 v = -wd;\n    float nv = dot(n, v);\n    if (nv < 0.02) { n = normalize(n + v*(0.02-nv)); nv = dot(n,v); }\n    F = fresnel(nv, IOR);\n\n    // ---- reflection ----\n    vec3 rr = reflect(wd, n); rr.y = abs(rr.y);\n    refl = sky(rr) * 1.25;\n\n    if(uShore>0. && rr.y<.63){\n      float beachT=landHit(P,rr,72.,20);\n      if(beachT>0.)refl=landColor(P+rr*beachT,rr,beachT,SUN);\n      refl=vegetationView(P,rr,beachT>0.?beachT:72.,refl,SUN);\n    }\n    if(uBoulders>0.0 && t<24.0){\n      float reflectedDistance=16.;vec3 reflectedN;\n      if(traceStones(P,rr,reflectedDistance,reflectedN)>=0)\n        refl=exposedStone(P+rr*reflectedDistance,reflectedN,-rr,SUN);\n    }\n\n    // sun glints: GGX with slope-variance widening (LEAN-style)\n    float a2 = 0.00012 + 1.2*var;\n    vec3 h = normalize(v + uSun);\n    float nh = max(dot(n,h),0.0); nl = max(dot(n,uSun),0.0);\n    float c2 = max(nh*nh, 1e-4); float tan2 = (1.0-c2)/c2;\n    float D = exp(-tan2/a2)/(PI*a2*c2*c2);             // Beckmann: no long GGX tail, crisp glints\n    float Vis = 0.5/(nl*sqrt(nv*nv*(1.0-a2)+a2) + nv*sqrt(nl*nl*(1.0-a2)+a2) + 1e-5);\n    float Fh = fresnel(max(dot(h,v),0.0), IOR);\n    spec = SUN * min(D*Vis*Fh*nl, 12000.0);\n\n    // ---- refraction / underwater ----\n    tr = refract(wd, n, 1.0/IOR);\n  }\n  vec3 ceilingNormal=vec3(0.,-1.,0.);\n  float toSurface=0.;\n  if(submerged){\n    toSurface=ceilingHit(eye,rd,ceilingNormal);\n    P=eye+rd*toSurface;\n    tr=toSurface>0.?reflect(rd,ceilingNormal):rd;\n    dist=toSurface;\n  }\n  float fy = -floorDepth(P.xz);\n  float vertical=min(tr.y,-.001);\n  float s = (fy - P.y)/vertical; vec3 FP = P + tr*s;\n  for (int i=0;i<2;i++){ fy = -floorDepth(FP.xz); s = (fy - P.y)/vertical; FP = P + tr*s; }\n  s = max(s, 0.0);\n  if(submerged){\n    if(tr.y>=-.002)s=32.;\n    s=min(s,32.);\n    if(uShore>0.){\n      float bank=bankHit(P,tr,min(32.,s+1.));\n      if(bank>0.)s=bank;\n    }\n    FP=P+tr*s;\n  }\n\n  int stone=-1;vec3 rockN=vec3(0.,1.,0.);\n  bool nearby=uBoulders>0.0 && length(P.xz-vec2(0.,-3.))<10.;\n  if(nearby){\n    stone=traceStones(P,tr,s,rockN);\n    FP=P+tr*s;\n  }\n  float grass=0.;\n  if(uGrass>0. && dist<11.){\n    grass=seaGrass(P,tr,s);\n    if(grass>0.){FP=P+tr*s;stone=-1;}\n  }\n  float hgt;\n  vec3 alb=bedColor(FP.xz,hgt);\n\n  vec3 sunT = refract(-uSun, vec3(0,1,0), 1.0/IOR);\n  float Ts = 1.0 - fresnel(uSun.y, IOR);\n  float depthHere = max(P.y - FP.y, 0.0);\n  if(submerged)depthHere=max(0.,-FP.y);\n  if(uShore>0.)alb=mix(alb,beachSand(FP.xz),smoothstep(-2.4,-.35,shoreDistance(FP.xz)));\n  float contact=0.,visibility=1.;\n  if(nearby){\n    contact=stoneContact(FP,stone,-sunT,depthHere/(-sunT.y),visibility);\n    if(stone>=0){alb=granite(FP,rockN);hgt=.45;}\n    else {\n      float drift=contact*(1.-smoothstep(.18,.56,hgt))*(.65+.35*vnoise(FP.xz*21.));\n      alb=mix(alb,vec3(.48,.38,.24),drift);\n    }\n  }\n  if(grass>0.){alb=mix(vec3(.038,.055,.009),vec3(.26,.38,.055),grass);hgt=.38;}\n  // relief: nudge caustic lookup by pseudo height along the sun path; darken gaps a little\n  vec2 cuv = (FP.xz - uCausShift + sunT.xz/(-sunT.y)*(hgt-0.35)*0.05)/uL;\n  // Reproject the reference caustics plane to the local bottom depth.\n  if(uBed!=0 || stone>=0) cuv+=sunT.xz*(uDepth+FP.y)/(-sunT.y*uL);\n  vec3 caus = texture(uCaus, cuv, 1.0).rgb;\n  if(uBed==1) caus=mix(vec3(1.0),caus,.64);\n  // touch ripples focus light too: first-order lensing from the local curvature where the sun ray entered\n  vec2 S = FP.xz - sunT.xz*depthHere/(-sunT.y);\n  float lap = texture(uRip, (S - uRipCenter)/uRipSize + 0.5).a;\n  caus *= clamp(1.0/(1.0 + 0.12*depthHere*lap), 0.45, 3.0);\n  float ao = mix(0.55, 1.0, smoothstep(0.08, 0.42, hgt));\n  if (uCaustic != 1.0) caus = max(vec3(0.), mix(vec3(1.), caus, uCaustic));\n  vec3 SIG_T = (SIG_A + SIG_S) * uDensity * mix(vec3(1.),vec3(2.0,0.82,0.54),uTint);\n  vec3 Esun = SUN * Ts * exp(-SIG_T*depthHere/(-sunT.y)) * caus * (-sunT.y) * mix(0.75, 1.0, ao);\n  if(uShore>0. && shoreDistance(S)>-12.)Esun*=coastLight(vec3(S.x,0.,S.y));\n  if(nearby){\n    Esun*=mix(.15,1.,visibility);\n    ao*=1.-.64*contact;\n    Esun*=1.-.38*contact;\n  }\n  if(stone>=0){\n    Esun*=max(0.,dot(rockN,-sunT))/(-sunT.y);\n    ao*=.55+.45*max(rockN.y,0.);\n  }else if(uBed!=0){\n    // Orient direct lighting to the same relief used for ray intersection.\n    vec2 e=vec2(0.012,0.0);\n    float d=floorDepth(FP.xz);\n    vec3 bedN=normalize(vec3(floorDepth(FP.xz+e)-d,e.x,floorDepth(FP.xz+e.yx)-d));\n    Esun*=max(0.0,dot(bedN,-sunT))/(-sunT.y);\n  }\n  vec3 skyIrr = vec3(0.62, 0.70, 0.78) * PI * 0.22;\n  skyIrr *= mix(vec3(1.0),vec3(0.016,0.037,0.082),uNight);\n  skyIrr *= 1.0-0.38*uRain;\n  skyIrr += uFlash*vec3(0.5,0.6,0.85);\n  vec3 Esky = skyIrr * exp(-(SIG_A + 0.4*SIG_S)*depthHere*1.25) * ao;\n  vec3 Lfloor = alb/PI * (Esun + Esky);\n\n  vec3 Tv = exp(-SIG_T*s);\n  float cosS = dot(sunT, -tr);\n  float g = 0.8; float ph = (1.0-g*g)/(4.0*PI*pow(1.0+g*g-2.0*g*cosS, 1.5));\n  vec3 Lmid = SUN*Ts*exp(-SIG_T*depthHere*0.5/(-sunT.y))*(ph+0.02) + skyIrr*exp(-SIG_A*depthHere*0.6)/(4.0*PI);\n  vec3 Lin = SIG_S/SIG_T * Lmid * (1.0 - Tv) * 3.2;\n  vec3 under = Lfloor*Tv + Lin;\n  under=suspended(under,P,tr,s,SIG_T,SUN,Ts);\n  if(uRays>0.0 && uNight<1.0) under+=shafts(P,tr,s,sunT,SIG_T)*SUN*Ts*(1.0-uNight);\n  if(uBubbles>0.0) under=bubbles(under,P,tr,s,SIG_T,SUN*Ts+skyIrr);\n\n  if(submerged){\n    vec3 hazeLight=mix(vec3(.012,.21,.25),vec3(.002,.012,.024),uNight)*(1.-.48*uRain);\n    vec3 view=mix(under,hazeLight,1.-exp(-s*.085*uDensity));\n    if(toSurface>0.){\n      view=waterWindow(view,rd,ceilingNormal,SUN,P);\n      vec3 transmittance=exp(-SIG_T*toSurface);\n      view=mix(hazeLight,view,transmittance);\n      if(uRays>0.)view+=shafts(eye,rd,toSurface,sunT,SIG_T)*SUN*Ts*(1.-uNight);\n    }\n    if(uEntry>0.)view=entryBubbles(view,skyIrr+SUN*.18);\n    o=vec4(max(view,0.),1.);return;\n  }\n  vec3 col = F*refl + (1.0-F)*under + spec;\n\n  if(nearby){\n    vec2 uv=(P.xz-uRipCenter)/uRipSize+.5;\n    float foam=textureLod(uField,uv,0.).a;\n    vec2 drift=P.xz+.03*slope+.015*vec2(sin(uTime),cos(uTime));\n    float flecks=vnoise(drift*82.)*.6+vnoise(drift*24.)*.4;\n    float cover=smoothstep(.22,.72,foam*(.35+flecks));\n    col=mix(col,vec3(.83,.92,.89)*(skyIrr+SUN*nl)/PI,cover*.88);\n  }\n  if(uShore>0.){\n    float foam=washFoam(P.xz,P.y+floorDepth(P.xz));\n    col=mix(col,vec3(.83,.93,.92)*(skyIrr+SUN*nl)/PI,foam*.93);\n  }\n  if(uLeaves>0.0 && dist<7.0) col=floatLeaves(col,P.xz,slope,dist,SUN,skyIrr);\n\n  if(uBoulders>0.0 && rd.y<0.){\n    vec3 airN;float airDistance=dist;\n    if(traceStones(eye,rd,airDistance,airN)>=0){\n      col=exposedStone(eye+rd*airDistance,airN,-rd,SUN);\n      dist=airDistance;\n    }\n  }\n  // distant haze over the water\n  float haze = 1.0 - exp(-dist*0.004);\n  float muh = max(dot(normalize(vec3(wd.x,0.0,wd.z)), uSun), 0.0);\n  vec3 hazeC = vec3(0.60, 0.71, 0.82) + vec3(1.0,0.86,0.66)*(0.22*pow(muh,6.0)+0.3*pow(muh,64.0));\n  hazeC=mix(hazeC,vec3(0.027,0.053,0.115),uNight);\n  col = mix(col, hazeC*0.95, haze*0.8);\n\n  // sky above horizon\n  vec3 skyc = sky(rd);\n  float mu = dot(rd, uSun);\n  skyc += (1.0-uMoon)*SUN*18.0*smoothstep(0.99996, 0.999985, mu);\n  float hz = smoothstep(-0.0005, 0.0015, rd.y);\n  col = mix(col, skyc, hz);\n\n  // From a low lens the tops of the outcrop can occlude the sky too.\n  if(uBoulders>0. && eye.y<.4 && rd.y>=0.){\n    float limit=32.;vec3 airN;\n    if(traceStones(eye,rd,limit,airN)>=0){\n      col=exposedStone(eye+rd*limit,airN,-rd,SUN);\n      dist=limit;hz=0.;\n    }\n  }\n  if(uShore>0.){\n    float landT=landHit(eye,rd,rd.y>=0.?100.:min(100.,dist),44);\n    if(landT>0.){\n      col=landColor(eye+rd*landT,rd,landT,SUN);\n      dist=landT;hz=0.;\n    }\n    col=vegetationView(eye,rd,rd.y>=0.&&landT<0.?100.:dist,col,SUN);\n  }\n  if(uRain+uFog+uFlash>0.0) col=weatherColor(col,rd,dist,hz);\n  o = vec4(max(col, 0.0), 1.0);\n}\n";
+
+  // src/shaders/post/bright.frag?raw
+  var bright_default = "uniform sampler2D uSrc; uniform float uThr;\nvoid main(){\n  vec2 px = 1.0/vec2(textureSize(uSrc,0));\n  vec3 c = vec3(0);\n  for (int y=-1;y<=2;y++) for (int x=-1;x<=2;x++) c += texture(uSrc, vUv + (vec2(x,y)-0.5)*px*1.0).rgb;\n  c /= 16.0;\n  float l = max(max(c.r,c.g),c.b);\n  float k = max(l - uThr, 0.0) / max(l, 1e-4);\n  o = vec4(min(c*k, vec3(160.0)), 1);\n}\n";
+
+  // src/shaders/post/streak.frag?raw
+  var streak_default = "uniform sampler2D uSrc; uniform vec2 uDir; uniform float uStep, uAtt;\nvoid main(){\n  vec2 px = 1.0/vec2(textureSize(uSrc,0));\n  vec3 c = vec3(0); float ws = 0.0;\n  for (int s=0;s<4;s++){ float w = pow(uAtt, uStep*float(s)); c += w*texture(uSrc, vUv + uDir*px*uStep*float(s)).rgb; ws += w; }\n  o = vec4(c/ws, 1);\n}\n";
+
+  // src/shaders/post/blur.frag?raw
+  var blur_default = "uniform sampler2D uSrc; uniform vec2 uDir;\nvoid main(){\n  vec2 px = uDir/vec2(textureSize(uSrc,0));\n  vec3 c = texture(uSrc, vUv).rgb*0.2270270270;\n  c += (texture(uSrc, vUv+px*1.3846153846).rgb + texture(uSrc, vUv-px*1.3846153846).rgb)*0.3162162162;\n  c += (texture(uSrc, vUv+px*3.2307692308).rgb + texture(uSrc, vUv-px*3.2307692308).rgb)*0.0702702703;\n  o = vec4(c,1);\n}\n";
+
+  // src/shaders/post/copy.frag?raw
+  var copy_default = "uniform sampler2D uSrc; uniform float uK; void main(){ o = vec4(texture(uSrc,vUv).rgb*uK,1); }\n";
+
+  // src/shaders/post/raw.frag?raw
+  var raw_default = "uniform sampler2D uSrc; void main(){ o = texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0); }\n";
+
+  // src/shaders/post/final.frag?raw
+  var final_default = "uniform float uBloom;\nuniform sampler2D uHdr, uStreak, uB1, uB2; uniform float uExp, uTime, uNoPost; uniform vec2 uRes;\nvec3 bicubic(sampler2D t, vec2 uv){\n  vec2 ts = vec2(textureSize(t,0)); vec2 p = uv*ts - 0.5; vec2 f = fract(p); p = floor(p);\n  vec2 w0 = f*(-0.5+f*(1.0-0.5*f)), w1 = 1.0+f*f*(-2.5+1.5*f), w2 = f*(0.5+f*(2.0-1.5*f)), w3 = f*f*(-0.5+0.5*f);\n  vec2 g0 = w0+w1, g1 = w2+w3; vec2 h0 = (w1/g0 - 0.5 + p)/ts, h1 = (w3/g1 + 1.5 + p)/ts;\n  return (texture(t, vec2(h0.x,h0.y)).rgb*g0.x + texture(t, vec2(h1.x,h0.y)).rgb*g1.x)*g0.y + (texture(t, vec2(h0.x,h1.y)).rgb*g0.x + texture(t, vec2(h1.x,h1.y)).rgb*g1.x)*g1.y;\n}\nvec3 aces(vec3 x){ const float a=2.51,b=0.03,c=2.43,d=0.59,e=0.14; return clamp((x*(a*x+b))/(x*(c*x+d)+e),0.,1.); }\nfloat hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }\nvoid main(){\n  vec2 uv = vUv;\n  // faint lateral chromatic aberration, like a phone lens\n  vec2 cc = uv-0.5; float ca = 0.0012*dot(cc,cc)*4.0;\n  vec3 c;\n  c.r = texture(uHdr, uv + cc*ca).r; c.g = texture(uHdr, uv).g; c.b = texture(uHdr, uv - cc*ca).b;\n  if (uNoPost < 0.5) c += texture(uStreak, uv).rgb * 0.9;\n  if (uNoPost < 0.5 && uBloom > 0.0) c += (texture(uB1, uv).rgb * 0.035 + bicubic(uB2, uv) * 0.035)*uBloom;\n  if (uNoPost > 1.5) c = texture(uStreak, uv).rgb * 0.55 * 20.0;\n  c *= uExp;\n  float vig = 1.0 - 0.22*dot(cc*vec2(1.0,0.8), cc*vec2(1.0,0.8))*2.2;\n  c *= vig;\n  c = aces(c);\n  float lum = dot(c, vec3(0.2126,0.7152,0.0722));\n  c = mix(vec3(lum), c, 0.90);\n  c = mix(c, c*vec3(0.96,1.0,1.05), 1.0 - smoothstep(0.0, 0.35, lum));\n  c = pow(c, vec3(1.0/2.2));\n  float g = hash(gl_FragCoord.xy + fract(uTime*7.13)*917.0) - 0.5;\n  c += g * 0.018 * (1.0 - c*0.6);\n  o = vec4(c, 1);\n}\n";
+
+  // src/shaders/post/fftGlare.frag?raw
+  var fftGlare_default = "uniform sampler2D uSrc; uniform int uP, uHoriz, uHalf; uniform float uSign;\nvec2 cmul(vec2 a, vec2 b){ return vec2(a.x*b.x-a.y*b.y, a.x*b.y+a.y*b.x); }\nvoid main(){\n  ivec2 id = ivec2(gl_FragCoord.xy);\n  int j = uHoriz==1 ? id.x : id.y;\n  int k = j & (uP-1);\n  int i = ((j - (j & (2*uP-1))) >> 1) + k;\n  bool y1 = (j & uP) != 0;\n  ivec2 a = uHoriz==1 ? ivec2(i, id.y) : ivec2(id.x, i);\n  ivec2 b = uHoriz==1 ? ivec2(i+uHalf, id.y) : ivec2(id.x, i+uHalf);\n  vec4 x0 = texelFetch(uSrc, a, 0), x1 = texelFetch(uSrc, b, 0);\n  float ang = uSign*3.14159265359*float(k)/float(uP);\n  vec2 w = vec2(cos(ang), sin(ang));\n  vec4 wx = vec4(cmul(w,x1.xy), cmul(w,x1.zw));\n  o = y1 ? x0-wx : x0+wx;\n}\n";
+
+  // src/shaders/post/glareSrc.frag?raw
+  var glareSrc_default = "uniform sampler2D uSrc; uniform float uThr, uWhich;\nvoid main(){\n  vec2 px = 1.0/vec2(textureSize(uSrc,0));\n  vec2 st = 1.0/vec2(textureSize(uSrc,0)) * vec2(textureSize(uSrc,0)) / vec2(textureSize(uSrc,0));\n  vec3 c = vec3(0);\n  // 4 bilinear taps = 16 texels, enough for the ~4-5x downscale\n  for (int y=0;y<2;y++) for (int x=0;x<2;x++) c += texture(uSrc, vUv + (vec2(x,y)-0.5)*px*2.0).rgb;\n  c *= 0.25;\n  float l = max(max(c.r,c.g),c.b);\n  c *= max(l - uThr, 0.0)/max(l, 1e-4);\n  c = min(c, vec3(80000.0)) * 1e-3;\n  o = uWhich < 0.5 ? vec4(c.r, 0.0, c.g, 0.0) : vec4(c.b, 0.0, 0.0, 0.0);\n}\n";
+
+  // src/shaders/post/glareMul.frag?raw
+  var glareMul_default = "uniform sampler2D uSrc, uK;\nvec2 cmul(vec2 a, vec2 b){ return vec2(a.x*b.x-a.y*b.y, a.x*b.y+a.y*b.x); }\nvoid main(){ ivec2 id = ivec2(gl_FragCoord.xy); vec4 a = texelFetch(uSrc,id,0), k = texelFetch(uK,id,0); o = vec4(cmul(a.xy,k.xy), cmul(a.zw,k.zw)); }\n";
+
+  // src/shaders/post/glareOut.frag?raw
+  var glareOut_default = "uniform sampler2D uA, uB; uniform vec2 uScale;\nvoid main(){ ivec2 id = ivec2(gl_FragCoord.xy); vec4 a = texelFetch(uA,id,0), b = texelFetch(uB,id,0);\n  o = vec4(max(vec3(a.x, a.z, b.x), 0.0)*1e3, 1); }\n";
+
+  // src/shaders/ocean/spectrum.frag?raw
+  var spectrum_default = "uniform vec2 uOffset;\nuniform sampler2D uH0; uniform float uT, uL;\nvec2 cmul(vec2 a, vec2 b){ return vec2(a.x*b.x-a.y*b.y, a.x*b.y+a.y*b.x); }\nvoid main(){\n  ivec2 id = ivec2(gl_FragCoord.xy);\n  vec4 s = texelFetch(uH0, id, 0);\n  vec2 n = vec2(id); n -= step(float(HALF_GRID), n) * float(GRID_SIZE);\n  vec2 k = 6.28318530718*n/uL; float kl = length(k);\n  float w = sqrt(9.81*kl + 7.4e-5*kl*kl*kl);\n  // gentle dispersion quantisation keeps the loop seamless over 60 s\n  float w0 = 6.28318530718/60.0; w = floor(w/w0)*w0;\n  float c = cos(w*uT), sn = sin(w*uT);\n  vec2 H = cmul(s.xy, vec2(c,sn)) + cmul(s.zw, vec2(c,-sn));\n  // Fourier shift: translate the height field and its derivatives together.\n  if(any(notEqual(uOffset,vec2(0.0)))){\n    float phase = -dot(k,uOffset);\n    H = cmul(H,vec2(cos(phase),sin(phase)));\n  }\n  vec2 C1 = H - k.x*H;                    // h + i*dh/dx\n  vec2 C2 = vec2(-k.y*H.y, k.y*H.x);      // dh/dz\n  o = vec4(C1, C2);\n}\n";
+
+  // src/shaders/ocean/fft.frag?raw
+  var fft_default = "uniform sampler2D uSrc; uniform int uP, uHoriz;\nvec2 cmul(vec2 a, vec2 b){ return vec2(a.x*b.x-a.y*b.y, a.x*b.y+a.y*b.x); }\nvoid main(){\n  ivec2 id = ivec2(gl_FragCoord.xy);\n  int j = uHoriz==1 ? id.x : id.y;\n  int k = j & (uP-1);\n  int i = ((j - (j & (2*uP-1))) >> 1) + k;\n  bool y1 = (j & uP) != 0;\n  ivec2 a = uHoriz==1 ? ivec2(i, id.y) : ivec2(id.x, i);\n  ivec2 b = uHoriz==1 ? ivec2(i+HALF_GRID, id.y) : ivec2(id.x, i+HALF_GRID);\n  vec4 x0 = texelFetch(uSrc, a, 0), x1 = texelFetch(uSrc, b, 0);\n  float ang = 3.14159265359*float(k)/float(uP);\n  vec2 w = vec2(cos(ang), sin(ang));\n  vec4 wx = vec4(cmul(w,x1.xy), cmul(w,x1.zw));\n  o = y1 ? x0-wx : x0+wx;\n}\n";
+
+  // src/shaders/ocean/resolve.frag?raw
+  var resolve_default = "uniform float uHeight;\nuniform sampler2D uSrc;\nvoid main(){\n  vec4 s = texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0)*uHeight;\n  vec2 sl = vec2(s.y, s.z);\n  o = vec4(s.x, sl, dot(sl,sl));\n}\n";
+
+  // src/shaders/ripples/ripple.frag?raw
+  var ripple_default = "uniform vec2 uRainStep; // intensity, simulation step\n// Each cell generates at most one impulse. A raised rim balances the\n// depressed center to limit water-level drift during sustained showers.\nfloat rainImpact(vec2 coord){\n  vec2 grid=coord*12.0;\n  uvec2 id=uvec2(grid);\n  uint bits=(id.x+id.y*12u+uint(uRainStep.y)*144u)*747796405u+2891336453u;\n  bits=((bits>>((bits>>28u)+4u))^bits)*277803737u;\n  bits=(bits>>22u)^bits;\n  if(float(bits&65535u)>=uRainStep.x*3200.0)return 0.0;\n  vec2 center=0.18+0.64*vec2((bits>>16u)&255u,bits>>24u)/255.0;\n  vec2 delta=(fract(grid)-center)*10.0;\n  float r2=dot(delta,delta);\n  return (r2-1.0)*exp(-r2)*0.008;\n}\nuniform bool uReuseDepth;\nuniform vec2 uFrom,uCenter;\nuniform float uSize,uL;\nuniform sampler2D uSurf;\nuniform sampler2D uSrc; uniform vec2 uShift; uniform vec4 uDrop; // xy uv, z radius(uv), w strength\nvoid main(){\n  vec2 px = 1.0/vec2(textureSize(uSrc,0));\n  vec2 uv = vUv + uShift;\n  vec4 c = texture(uSrc, uv);\n  vec2 world=uCenter+(vUv-.5)*uSize;\n  // The old field is aligned by whole texels. Never reuse clamped edges.\n  bool outside=any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.)));\n  float depth=c.b;\n  if(!uReuseDepth||outside){\n    depth=floorDepth(world);\n  #ifndef OPEN_WATER\n    if(uBoulders>0.){\n      // Start above even the tallest crest so dry cells have negative depth.\n      float path=depth+1.;vec3 normal;\n      traceStones(vec3(world.x,1.,world.y),vec3(0.,-1.,0.),path,normal);\n      depth=path-1.;\n    }\n  #endif\n  }\n  if(depth<=0.){o=vec4(0.,0.,-1.,0.);return;}\n  vec4 l=texture(uSrc,uv-vec2(px.x,0)),r=texture(uSrc,uv+vec2(px.x,0));\n  vec4 down=texture(uSrc,uv-vec2(0,px.y)),up=texture(uSrc,uv+vec2(0,px.y));\n  // B stores the previous column depth in world coordinates. Symmetric\n  // face conductance discretizes div(depth * grad(h)); a dry face carries\n  // zero flux (reflecting wall). Cap wave speed at the deep-water stencil.\n  vec4 neighborDepth=vec4(l.b,r.b,down.b,up.b);\n  vec4 conductance=clamp(min(neighborDepth,vec4(c.b))/1.2,0.,1.);\n  vec4 delta=vec4(l.r,r.r,down.r,up.r)-c.r;\n  float v=c.g+.225*dot(conductance,delta);\n  v *= 0.9955;\n  float h = c.r + v;\n  h *= 0.9985;\n  if (uDrop.w != 0.0){\n    vec2 span=uFrom-uDrop.xy, offset=vUv-uDrop.xy;\n    float along=clamp(dot(offset,span)/max(dot(span,span),1e-10),0.,1.);\n    float d=length(offset-span*along);\n    float r = uDrop.z; if (d < r){ float f = 0.5+0.5*cos(3.14159*d/r); h -= uDrop.w*f; } }\n  if(uRainStep.x>0.0) h+=rainImpact(vUv);\n  // fade out near borders so the local field blends into open water\n  vec2 e = min(vUv, 1.0-vUv); float edge = smoothstep(0.0, 0.06, min(e.x,e.y));\n  h *= mix(0.9, 1.0, edge); v *= mix(0.9, 1.0, edge);\n  if (outside) { h=0.; v=0.; }\n  // A stores the froth left by breaking crests. Let it spread a little\n  // along the waterline and decay even when the next wave is weaker.\n  float foam=0.;\n#ifndef OPEN_WATER\n  if(uBoulders>0.){\n    vec3 ocean=textureLod(uSurf,world/uL,0.).xyz;\n    float shore=1.-smoothstep(.015,.21,depth);\n    float impact=length(ocean.yz)+5.*abs(ocean.x+h)+12.*abs(v);\n    float source=shore*smoothstep(.035,.24,impact);\n    float spread=max(max(l.a,r.a),max(down.a,up.a));\n    foam=max(source,max(.964*c.a,.78*spread))*edge;\n  }\n#endif\n  o=vec4(h,v,depth,foam);\n}\n";
+
+  // src/shaders/ripples/rippleNormals.frag?raw
+  var rippleNormals_default = "uniform sampler2D uSrc; uniform float uTexel;  // metres per texel\nvoid main(){\n  vec2 px = 1.0/vec2(textureSize(uSrc,0));\n  vec4 c=texture(uSrc,vUv);\n  vec4 l=texture(uSrc,vUv-vec2(px.x,0)),r=texture(uSrc,vUv+vec2(px.x,0));\n  vec4 down=texture(uSrc,vUv-vec2(0,px.y)),up=texture(uSrc,vUv+vec2(0,px.y));\n  vec4 d=(vec4(l.r,r.r,down.r,up.r)-c.r)*step(0.,vec4(l.b,r.b,down.b,up.b));\n  vec2 slope=vec2(d.y-d.x,d.w-d.z)/(2.*uTexel);\n  o=c.b<0.?vec4(0.):vec4(c.r,slope,dot(d,vec4(1.))/(uTexel*uTexel));\n}\n";
+
+  // src/shaders/caustics/caustics.vert?raw
+  var caustics_default = "#version 300 es\nprecision highp float; precision highp sampler2D;\nlayout(location=0) in vec2 aUV;\nuniform sampler2D uSurf; uniform float uL, uDepth, uIor; uniform vec3 uSun; uniform vec2 uShift;\nout vec2 vSrc;\nvoid main(){\n  // Center a 2x2 periodic grid on the target. After removing the flat\n  // refraction shift this leaves half a wavelength of padding on each side.\n  vec2 uv = aUV - 0.5 + vec2(gl_InstanceID % 2, gl_InstanceID / 2);\n  vec4 s = textureLod(uSurf, uv, 0.0);\n  vec3 n = normalize(vec3(-s.y, 1.0, -s.z));\n  vec3 r = refract(-uSun, n, 1.0/uIor);\n  vec3 P = vec3(uv.x*uL, s.x, uv.y*uL);\n  vec3 F = P + r*((-uDepth - s.x)/r.y);\n  vSrc = uv*uL;\n  vec2 c = (F.xz - uShift)/uL;\n  gl_Position = vec4(c*2.0-1.0, 0.0, 1.0);\n}\n";
+
+  // src/shaders/caustics/caustics.frag?raw
+  var caustics_default2 = "#version 300 es\nprecision highp float;\nin vec2 vSrc; out vec4 o; uniform float uNorm;\nvoid main(){\n  vec2 a = dFdx(vSrc), b = dFdy(vSrc);\n  float area = abs(a.x*b.y - a.y*b.x);\n  float I = min(area*uNorm, 40.0);\n  o = vec4(I);\n}\n";
+
+  // src/simulation/random.ts
+  function mulberry(a) {
+    return () => {
+      a |= 0;
+      a = a + 1831565813 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  // src/simulation/spectrum.ts
+  var N = 256;
+  var L = 4.6;
+  var TARGET_SLOPE = 0.078;
+  function buildSpectrum() {
+    const rnd = mulberry(7);
+    function gauss() {
+      let u = 0, v = 0;
+      while (!u) u = rnd();
+      v = rnd();
+      return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+    }
+    const kp = 2 * Math.PI / 0.62, kcut = 2 * Math.PI / 0.045;
+    const wd = [0.8, 0.6];
+    const re = new Float32Array(N * N), im = new Float32Array(N * N);
+    let s2 = 0;
+    for (let m = 0; m < N; m++)
+      for (let n = 0; n < N; n++) {
+        const nx = n < N / 2 ? n : n - N, nz = m < N / 2 ? m : m - N;
+        const kx = 2 * Math.PI * nx / L, kz = 2 * Math.PI * nz / L, k = Math.hypot(kx, kz);
+        let P = 0;
+        if (k > 1e-6) {
+          const lk = Math.log(k / kp);
+          const bump = Math.exp(-0.5 * (lk / 0.36) ** 2);
+          const tail = 0.035 * Math.exp(-((kp / k) ** 2)) * Math.exp(-((k / kcut) ** 2));
+          const swell = 0.35 * Math.exp(-0.5 * (Math.log(k / (2 * Math.PI / 1.6)) / 0.3) ** 2);
+          const c = (kx * wd[0] + kz * wd[1]) / k;
+          const spread = (0.3 + 0.7 * c * c) * (c < 0 ? 0.35 : 1);
+          P = (bump + tail + swell) * spread / (k * k * k * k);
+        }
+        const a = Math.sqrt(P / 2);
+        const i = m * N + n;
+        re[i] = gauss() * a;
+        im[i] = gauss() * a;
+        s2 += 2 * k * k * (re[i] * re[i] + im[i] * im[i]);
+      }
+    const sc = TARGET_SLOPE / Math.sqrt(s2);
+    const data = new Float32Array(N * N * 4);
+    for (let m = 0; m < N; m++)
+      for (let n = 0; n < N; n++) {
+        const i = m * N + n, j = (N - m) % N * N + (N - n) % N;
+        data[i * 4] = re[i] * sc;
+        data[i * 4 + 1] = im[i] * sc;
+        data[i * 4 + 2] = re[j] * sc;
+        data[i * 4 + 3] = -im[j] * sc;
+      }
+    return data;
+  }
+
+  // src/shaders/water/compact.frag?raw
+  var compact_default = "// Compatibility path: no terrain traversal, foliage, or nested ray searches.\nuniform float uCaustic,uPower,uNight;\nvoid main(){\n  vec2 p=vUv*2.-1.;\n  vec3 d=normalize(uF+uTanF*(p.x*uAspect*uR+p.y*uU));\n  vec3 sky=mix(vec3(.68,.83,.94),vec3(.09,.31,.64),max(d.y,0.));\n  float h=max(.03,uCam.y);\n  vec2 x=uCam.xz+d.xz*h/max(.008,-d.y);\n  vec2 local=(x-uRipCenter)/uRipSize;\n  vec2 slope=texture(uSurf,x/uL).yz+texture(uRip,local+.5).yz*(1.-smoothstep(.42,.5,max(abs(local.x),abs(local.y))));\n  vec3 n=normalize(vec3(-slope.x,1.,-slope.y));\n  vec3 r=refract(d,n,1./IOR);\n  vec2 bed=x+r.xz*uDepth/max(.25,-r.y);\n  float path=uDepth/max(.25,-r.y)+length(x-uCam.xz)*.1;\n  if(uCam.y<0.){\n    path=max(.05,uDepth+uCam.y)/max(.02,-d.y);\n    bed=uCam.xz+d.xz*path;\n    sky=vec3(.06,.42,.46);\n  }\n  vec3 light=texture(uCaus,(bed-uCausShift)/uL,1.).rgb;\n  vec3 sand=texture(uPeb,bed/2.3).rgb*max(vec3(.1),mix(vec3(1.),light,uCaustic));\n  vec3 water=mix(vec3(.018,.16,.19),sand,exp(-SIG_A*uDensity*path));\n  float f=.02+.98*pow(1.-clamp(dot(-d,n),0.,1.),5.);\n  float glint=pow(max(0.,dot(reflect(d,n),uSun)),350.);\n  if(uCam.y>=0.)water=mix(water,sky,f)+glint*DAYLIGHT;\n  vec3 color=mix(water,sky,smoothstep(-.035,0.,d.y));\n  o=vec4(color*(.04+uPower*max(.12,uSun.y)) * mix(vec3(1.),vec3(.3,.45,.8),uNight),1.);\n}\n";
+
+  // src/shaders/water/lagoonBed.glsl?raw
+  var lagoonBed_default = "// Lagoon has no obstacle solver. Four submerged rounded stones share one\n// nearest-hit record; no reflection rays, clip planes or texture allocations.\nuniform float uReef, uRelief;\nvoid lagoonStone(vec3 eye,vec3 ray,vec2 center,vec2 radius,float bottom,\n                 vec2 floorPoint,inout float shade,inout float limit,inout vec3 normal){\n  vec3 axes=vec3(radius.x,min(radius.x*.82,bottom*.78)*uReef,radius.y);\n  // Soft contact shadow displaced away from the light on the sand.\n  vec2 q=(floorPoint-center+.46*axes.y*uSun.xz)/radius;\n  shade=min(shade,1.-.72*uReef*(1.-smoothstep(.58,1.85,dot(q,q))));\n  vec3 p=(eye-vec3(center.x,-bottom,center.y))/axes;\n  vec3 v=ray/axes;\n  float a=dot(v,v),b=dot(p,v),disc=b*b-a*(dot(p,p)-1.);\n  if(disc<=0.)return;\n  float t=(-b-sqrt(disc))/a;\n  if(t<=.001||t>=limit)return;\n  normal=normalize((p+v*t)/axes);\n  limit=t;\n}\n// Invert the screen-to-floor Jacobian to recover world-space relief without\n// additional bed texture taps. Fade when the refracted footprint is too large.\nvec3 floorNormal(vec2 pos,float height){\n  vec2 x=dFdx(pos),y=dFdy(pos);\n  float det=x.x*y.y-y.x*x.y;\n  vec2 grad=vec2(y.y,-y.x)*dFdx(height)+vec2(-x.y,x.x)*dFdy(height);\n  float fade=1.-smoothstep(.025,.11,max(length(x),length(y)));\n  grad*=det/(det*det+1e-10);\n  grad*=.024*uRelief*fade;\n  grad/=sqrt(1.+dot(grad,grad));\n  return normalize(vec3(-grad.x,1.,-grad.y));\n}\n";
+
+  // src/shaders/water/lagoon.frag?raw
+  var lagoon_default = "// Lagoon optics: one refracted bottom sample, no shoreline ray marches.\nuniform float uTint,uCaustic,uMirror,uSpark,uDetail,uShelf,uScatter,uGrain;\nvoid main(){\n  vec2 p=vUv*2.-1.;\n  vec3 d=normalize(uF+uTanF*(p.x*uAspect*uR+p.y*uU));\n  float h=max(.035,uCam.y), down=max(.008,-d.y);\n  vec2 x=uCam.xz+d.xz*h/down;\n  float wave=texture(uSurf,x/uL).x;\n  x=uCam.xz+d.xz*max(.01,h-wave)/down;\n  vec2 local=(x-uRipCenter)/uRipSize;\n  vec4 swell=texture(uSurf,x/uL);\n  vec2 slope=swell.yz;\n  mat2 rot=mat2(.8,-.6,.6,.8);\n  vec4 detail=texture(uSurf,rot*x/(uL*.38));\n  float weight=uDetail*.23;\n  slope+=weight*transpose(rot)*detail.yz;\n  slope+=texture(uRip,local+.5).yz*(1.-smoothstep(.42,.5,max(abs(local.x),abs(local.y))));\n  vec3 n=normalize(vec3(-slope.x,1.,-slope.y));\n  vec3 reflected=reflect(d,n), r=refract(d,n,1./IOR);\n  bool dive=uCam.y<0.;\n  vec3 origin=dive?uCam:vec3(x.x,wave,x.y);\n  vec3 ray=dive?d:r;\n  float bottom=max(.12,floorDepth(origin.xz)*uShelf);\n  float path=max(.05,bottom+origin.y)/max(.008,-ray.y);\n  vec3 rockN=vec3(0.);\n  float shade=1.;\n  vec2 floorPoint=origin.xz+ray.xz*path;\n  if(uReef>0.){\n    lagoonStone(origin,ray,vec2(-1.1,-2.8),vec2(.83,.67),bottom,floorPoint,shade,path,rockN);\n    lagoonStone(origin,ray,vec2(-.48,-2.38),vec2(.41,.44),bottom,floorPoint,shade,path,rockN);\n    lagoonStone(origin,ray,vec2(1.22,-3.7),vec2(.94,.66),bottom,floorPoint,shade,path,rockN);\n    lagoonStone(origin,ray,vec2(1.56,-2.95),vec2(.47,.45),bottom,floorPoint,shade,path,rockN);\n  }\n  vec3 hit=origin+ray*path;\n  vec2 bed=hit.xz;\n  float depth=max(.05,-hit.y);\n  float relief;\n  vec3 stone=bedColor(bed*uGrain,relief);\n  vec3 baseN=floorNormal(bed*uGrain,relief);\n  stone*=shade;\n  if(dot(rockN,rockN)>.5){\n    vec2 uv=bed+hit.y*vec2(.53,.78);\n    float mineral=vnoise(uv*9.)*.65+vnoise(uv*64.)*.35;\n    stone=mix(vec3(.08,.085,.075),vec3(.44,.39,.31),mineral*.84);\n    stone*=.65+.35*smoothstep(.0,.24,bottom-depth);\n    baseN=normalize(rockN+.15*vec3(mineral-.5,0.,vnoise(uv*31.)-.5));\n  }\n  vec3 caustic=texture(uCaus,(bed-uCausShift)/uL,1.).rgb;\n  float dawn=1.-smoothstep(.08,.45,uSun.y);\n  vec3 illuminant=mix(DAYLIGHT,vec3(6.8,3.4,1.6),dawn);\n  illuminant=mix(illuminant,vec3(.18,.29,.51),uMoon);\n  vec3 sun=illuminant*uPower*max(.04,uSun.y)*(1.-.78*uRain);\n  vec3 lightDir=-refract(-uSun,vec3(0.,1.,0.),1./IOR);\n  float incidence=max(0.,dot(baseN,lightDir))/lightDir.y;\n  vec3 lit=stone*(.18*(1.-uNight)+sun*incidence*max(vec3(0.),mix(vec3(1.),caustic,uCaustic))/PI);\n  vec3 extinction=(SIG_A+SIG_S)*uDensity*mix(vec3(1.),vec3(2.,.82,.54),uTint);\n  vec3 haze=mix(vec3(.009,.145,.17),vec3(.006,.19,.32),uTint)*uScatter*(.06+uPower)*(1.-.92*uNight);\n  // Light travels through the water twice; only the camera leg adds veiling light.\n  vec3 transmit=exp(-extinction*path);\n  vec3 irradiance=lit*exp(-extinction*depth/lightDir.y);\n  float forward=pow(max(0.,dot(ray,-lightDir)),4.);\n  vec3 color=irradiance*transmit+haze*(1.-transmit)*(.92+.48*forward);\n  float f=fresnel(dot(-d,n),IOR);\n  float horizon=smoothstep(-.032,0.,d.y);\n  vec3 env=sky(normalize(mix(reflected,d,horizon)+vec3(0.,.0001,0.)));\n  // Mips retain E[slope\xB2]. Broaden glints on unresolved ripples while\n  // conserving their integrated brightness instead of aliasing to pinpoints.\n  float variance=max(0.,swell.w-dot(swell.yz,swell.yz))\n                +weight*weight*max(0.,detail.w-dot(detail.yz,detail.yz));\n  float width=.0014+6.*variance;\n  float sparkle=exp(-max(0.,1.-dot(reflected,uSun))/width)*(.00105/width);\n  if(!dive){\n    color=mix(color,env,min(1.,f*uMirror))+sparkle*sun*5.*uSpark;\n    color=mix(color,env,horizon);\n    color=weatherColor(color,d,h/down,horizon);\n  }else color=mix(color,mix(haze,env,.65),smoothstep(.62,.69,d.y));\n  o=vec4(color,1.);\n}\n";
+
+  // src/shaders/index.ts
+  function pass(fragment, name) {
+    return [fullscreen_default, header_default + fragment, name];
+  }
+  var grid = `const int GRID_SIZE = ${N};
+const int HALF_GRID = GRID_SIZE / 2;
+`;
+  var waterSource = surface_default + noise_default + weather_default + leaves_default + atmosphere_default + sampling_default + coast_default + bathymetry_default + shoal_default + vegetation_default + beach_default + seabed_default + fresnel_default + underwater_default + grass_default + boulders_default + dive_default + water_default;
+  var shaders = {
+    water: pass("#define OPEN_WATER\n" + waterSource, "water"),
+    coast: pass(waterSource, "coast"),
+    bright: pass(bright_default, "bright"),
+    streak: pass(streak_default, "streak"),
+    blur: pass(blur_default, "blur"),
+    copy: pass(copy_default, "copy"),
+    raw: pass(raw_default, "raw"),
+    final: pass(final_default, "final"),
+    fftGlare: pass(fftGlare_default, "fftGlare"),
+    glareSrc: pass(glareSrc_default, "glareSrc"),
+    glareMul: pass(glareMul_default, "glareMul"),
+    glareOut: pass(glareOut_default, "glareOut"),
+    spectrum: pass(grid + spectrum_default, "spectrum"),
+    fft: pass(grid + fft_default, "fft"),
+    resolve: pass(resolve_default, "resolve"),
+    ripple: pass(noise_default + coast_default + bathymetry_default + shoal_default + ripple_default, "ripple"),
+    rippleNormals: pass(rippleNormals_default, "rippleNormals"),
+    caustics: [caustics_default, caustics_default2, "caustics"]
+  };
+  var bareCoast = pass(
+    "#define BARE_COAST\n" + waterSource,
+    "bare coast"
+  );
+  var compactWater = pass(surface_default + compact_default, "compact");
+  var lagoonWater = pass(
+    "#define OPEN_WATER\n" + surface_default + noise_default + weather_default + atmosphere_default + coast_default + bathymetry_default + seabed_default + fresnel_default + lagoonBed_default + lagoon_default,
+    "lagoon"
+  );
+  var openRipple = pass(
+    "#define OPEN_WATER\n" + noise_default + coast_default + bathymetry_default + ripple_default,
+    "openRipple"
+  );
+
+  // src/webgl/resources.ts
+  function resourceScope(device) {
+    const cleanup = [];
+    function dispose() {
+      while (cleanup.length) cleanup.pop()();
+    }
+    function rt(...args) {
+      const r = device.rt(...args);
+      cleanup.push(() => device.release(r));
+      return r;
+    }
+    function prog(...args) {
+      const program = device.prog(...args);
+      cleanup.push(() => device.gl.deleteProgram(program.p));
+      return program;
+    }
+    function link(...args) {
+      const job = linkProgram(gl, ...args);
+      cleanup.push(job.dispose);
+      return job;
+    }
+    function tex(...args) {
+      const t = device.tex(...args);
+      cleanup.push(() => device.freeTexture(t));
+      return t;
+    }
+    const { gl } = device;
+    function buffer() {
+      const b = gl.createBuffer();
+      if (!b) throw Error("Cannot allocate buffer");
+      cleanup.push(() => gl.deleteBuffer(b));
+      return b;
+    }
+    function vertexArray() {
+      const vao = gl.createVertexArray();
+      if (!vao) throw Error("Cannot allocate vertex array");
+      cleanup.push(() => gl.deleteVertexArray(vao));
+      return vao;
+    }
+    return { rt, prog, link, tex, dispose, buffer, vertexArray };
+  }
+
+  // src/simulation/ocean.ts
+  var LOGN = Math.log2(N);
+  function createOcean(device, fullscreen) {
+    const { gl, FFT_FMT, bindT, target } = device;
+    const { tex, rt, prog, dispose } = resourceScope(device);
+    try {
+      let runFFT2 = function(t2, height = 1, drift = { x: 0, z: 0 }) {
+        gl.disable(gl.BLEND);
+        target(fftA);
+        gl.useProgram(pSpec.p);
+        bindT(0, h0Tex);
+        gl.uniform1i(pSpec.u.uH0, 0);
+        gl.uniform1f(pSpec.u.uT, t2);
+        gl.uniform2f(pSpec.u.uOffset, drift.x * 0.22 % L, drift.z * 0.22 % L);
+        gl.uniform1f(pSpec.u.uL, L);
+        fullscreen();
+        gl.useProgram(pFFT.p);
+        gl.uniform1i(pFFT.u.uSrc, 0);
+        let src = fftA, dst = fftB;
+        for (let horiz = 1; horiz >= 0; horiz--)
+          for (let s = 0; s < LOGN; s++) {
+            target(dst);
+            bindT(0, src.t);
+            gl.uniform1i(pFFT.u.uP, 1 << s);
+            gl.uniform1i(pFFT.u.uHoriz, horiz);
+            fullscreen();
+            [src, dst] = [dst, src];
+          }
+        target(surfRT);
+        gl.useProgram(pResolve.p);
+        bindT(0, src.t);
+        gl.uniform1i(pResolve.u.uSrc, 0);
+        gl.uniform1f(pResolve.u.uHeight, height);
+        fullscreen();
+        gl.bindTexture(gl.TEXTURE_2D, surfRT.t);
+        gl.generateMipmap(gl.TEXTURE_2D);
+      };
+      var runFFT = runFFT2;
+      const data = buildSpectrum();
+      const t = tex(N, N, gl.RGBA32F, { filter: gl.NEAREST, wrap: gl.REPEAT });
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RGBA, gl.FLOAT, data);
+      const h0Tex = t;
+      const fftA = rt(N, N, FFT_FMT, { filter: gl.NEAREST, wrap: gl.REPEAT });
+      const fftB = rt(N, N, FFT_FMT, { filter: gl.NEAREST, wrap: gl.REPEAT });
+      const surfRT = rt(N, N, gl.RGBA16F, {
+        wrap: gl.REPEAT,
+        mip: true,
+        aniso: 8
+      });
+      const pSpec = prog(...shaders.spectrum);
+      const pFFT = prog(...shaders.fft);
+      const pResolve = prog(...shaders.resolve);
+      return { surfRT, runFFT: runFFT2, dispose, L };
+    } catch (error) {
+      dispose();
+      throw error;
+    }
+  }
+
+  // src/simulation/ripples.ts
+  function createRipples(device, fullscreen, rocksEnabled = true) {
+    const { gl, target, bindT } = device;
+    const { rt, prog, dispose } = resourceScope(device);
+    try {
+      let step2 = function(view, drop, rain = 0, from = null, coast) {
+        const shift = shiftWindow(center, view);
+        const rocks = coast?.boulders ?? 0;
+        if (drop || rain > 0 || rocks > 0) idleFrames = 0;
+        device.profiler?.finish();
+        if (idleFrames >= sleepAfter) {
+          lastBed = -1;
+          return;
+        }
+        device.profiler?.pass("Ripples");
+        idleFrames++;
+        gl.disable(gl.BLEND);
+        gl.useProgram(pRipple.p);
+        gl.uniform1i(pRipple.u.uSrc, 0);
+        target(rip[1 - ripIdx]);
+        bindT(0, rip[ripIdx].t);
+        const bed = coast?.bed ?? 0, shore = coast?.shore ?? 0;
+        gl.uniform1i(
+          pRipple.u.uReuseDepth,
+          Number(lastBed === bed && lastShore === shore && lastRocks === rocks)
+        );
+        lastBed = bed;
+        lastShore = shore;
+        lastRocks = rocks;
+        gl.uniform1f(pRipple.u.uShore, shore);
+        gl.uniform1f(pRipple.u.uBoulders, rocks);
+        gl.uniform1i(pRipple.u.uBed, bed);
+        gl.uniform2fv(pRipple.u.uCenter, center);
+        gl.uniform1f(pRipple.u.uSize, RSIZE);
+        if (coast) {
+          bindT(1, coast.surface);
+          gl.uniform1i(pRipple.u.uSurf, 1);
+          gl.uniform1f(pRipple.u.uL, coast.length);
+        }
+        gl.uniform2f(pRipple.u.uShift, shift[0], shift[1]);
+        const [u, v, radius, strength] = drop ?? [0, 0, 0, 0];
+        gl.uniform2f(pRipple.u.uRainStep, rain, rainStep++ % 65536);
+        gl.uniform2f(pRipple.u.uFrom, from?.[0] ?? u, from?.[1] ?? v);
+        gl.uniform4f(pRipple.u.uDrop, u, v, radius, strength);
+        fullscreen();
+        ripIdx = 1 - ripIdx;
+        target(ripN);
+        gl.useProgram(pRipN.p);
+        bindT(0, rip[ripIdx].t);
+        gl.uniform1i(pRipN.u.uSrc, 0);
+        gl.uniform1f(pRipN.u.uTexel, TEXEL);
+        fullscreen();
+      };
+      var step = step2;
+      const rip = [0, 1].map(
+        () => rt(RN, RN, gl.RGBA16F, { wrap: gl.CLAMP_TO_EDGE })
+      );
+      let ripIdx = 0;
+      const center = [0, 0];
+      const pRipple = prog(...rocksEnabled ? shaders.ripple : openRipple);
+      const pRipN = prog(...shaders.rippleNormals);
+      const ripN = rt(RN, RN, gl.RGBA16F, { wrap: gl.CLAMP_TO_EDGE });
+      gl.bindFramebuffer(gl.FRAMEBUFFER, rip[0].fb);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, rip[1].fb);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, ripN.fb);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      const sleepAfter = 900;
+      let idleFrames = sleepAfter;
+      let rainStep = 0;
+      let lastBed = -1, lastShore = -1, lastRocks = -1;
+      return {
+        step: step2,
+        get field() {
+          return rip[ripIdx].t;
+        },
+        center,
+        size: RSIZE,
+        texture: ripN.t,
+        dispose
+      };
+    } catch (error) {
+      dispose();
+      throw error;
+    }
+  }
+
+  // src/lighting/causticsGeometry.ts
+  function buildGrid(G) {
+    const v = new Float32Array((G + 1) * (G + 1) * 2);
+    let o = 0;
+    for (let j = 0; j <= G; j++)
+      for (let i = 0; i <= G; i++) {
+        v[o++] = i / G;
+        v[o++] = j / G;
+      }
+    const idx = new Uint32Array(G * G * 6);
+    o = 0;
+    for (let j = 0; j < G; j++)
+      for (let i = 0; i < G; i++) {
+        const a = j * (G + 1) + i, b = a + 1, c = a + G + 1, d = c + 1;
+        idx[o++] = a;
+        idx[o++] = b;
+        idx[o++] = c;
+        idx[o++] = b;
+        idx[o++] = d;
+        idx[o++] = c;
+      }
+    return { vertices: v, indices: idx };
+  }
+
+  // src/lighting/refraction.ts
+  var IORS = [1.3315, 1.3335, 1.3365];
+  function refractionShift(sun, depth) {
+    const sy = sun[1], sinI = Math.sqrt(Math.max(0, 1 - sy * sy)), sinT = sinI / IORS[1], cosT = Math.sqrt(1 - sinT * sinT);
+    const hd = Math.hypot(sun[0], sun[2]) || 1, tanT = sinT / cosT;
+    return [-sun[0] / hd * depth * tanT, -sun[2] / hd * depth * tanT];
+  }
+
+  // src/lighting/caustics.ts
+  function createCaustics(device, L2, depth, low = false) {
+    const G = low ? 128 : 256, C = low ? 512 : 1024;
+    const channels = low ? [1] : [0, 1, 2];
+    const { gl, bindT, target } = device;
+    const { rt, prog, buffer, vertexArray, dispose } = resourceScope(device);
+    try {
+      let render2 = function(sun, surface) {
+        const causShift = refractionShift(sun, depth);
+        target(causRT);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE);
+        try {
+          gl.useProgram(pCaus.p);
+          bindT(0, surface);
+          gl.uniform1i(pCaus.u.uSurf, 0);
+          gl.uniform1f(pCaus.u.uL, L2);
+          gl.uniform1f(pCaus.u.uDepth, depth);
+          gl.uniform3fv(pCaus.u.uSun, sun);
+          gl.uniform1f(pCaus.u.uNorm, C / L2 * (C / L2));
+          gl.uniform2fv(pCaus.u.uShift, causShift);
+          gl.bindVertexArray(gridVAO);
+          for (const c of channels) {
+            gl.colorMask(low || c === 0, low || c === 1, low || c === 2, false);
+            gl.uniform1f(pCaus.u.uIor, IORS[c]);
+            gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0, 4);
+          }
+        } finally {
+          gl.colorMask(true, true, true, true);
+          gl.disable(gl.BLEND);
+          gl.bindVertexArray(null);
+        }
+        gl.bindTexture(gl.TEXTURE_2D, causRT.t);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        return causShift;
+      };
+      var render = render2;
+      const causRT = rt(C, C, gl.RGBA16F, {
+        wrap: gl.REPEAT,
+        mip: true,
+        aniso: 8
+      });
+      const gridVAO = vertexArray();
+      const { vertices, indices } = buildGrid(G);
+      const count = indices.length;
+      gl.bindVertexArray(gridVAO);
+      const vb = buffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+      gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      const ib = buffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+      gl.bindVertexArray(null);
+      const pCaus = prog(...shaders.caustics);
+      return { texture: causRT.t, render: render2, dispose };
+    } catch (error) {
+      dispose();
+      throw error;
+    }
+  }
+
+  // src/postprocessing/renderTargets.ts
+  function allocate(device, W, H, glare, bloom) {
+    const scope = resourceScope(device);
+    const { rt, dispose } = scope;
+    const { gl } = device;
+    try {
+      const hdrRT = rt(W, H, gl.RGBA16F);
+      const qw = Math.max(1, W >> 1), qh = Math.max(1, H >> 1);
+      const half = () => bloom ? rt(qw, qh, gl.RGBA16F) : hdrRT;
+      const qA = half(), qB = half(), b1 = half();
+      const b2 = bloom ? rt(Math.max(1, qw >> 2), Math.max(1, qh >> 2), gl.RGBA16F) : hdrRT;
+      const b2t = bloom ? rt(b2.w, b2.h, gl.RGBA16F) : hdrRT;
+      const effect = glare?.(scope, hdrRT);
+      const streakRT = effect?.streakRT ?? rt(4, 4, gl.RGBA16F);
+      if (!effect) {
+        device.target(streakRT);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      }
+      return {
+        hdrRT,
+        qA,
+        qB,
+        b1,
+        b2,
+        b2t,
+        streakRT,
+        renderGlare: effect?.renderGlare,
+        dispose
+      };
+    } catch (error) {
+      dispose();
+      throw error;
+    }
+  }
+
+  // src/postprocessing/fft.ts
+  function fft1(re, im, n, inv) {
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) {
+        let t = re[i];
+        re[i] = re[j];
+        re[j] = t;
+        t = im[i];
+        im[i] = im[j];
+        im[j] = t;
+      }
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+      const ang = 2 * Math.PI / len * (inv ? 1 : -1), wr = Math.cos(ang), wi = Math.sin(ang), h = len >> 1;
+      for (let i = 0; i < n; i += len) {
+        let cr = 1, ci = 0;
+        for (let k = 0; k < h; k++) {
+          const a = i + k, b = a + h;
+          const xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+          re[b] = re[a] - xr;
+          im[b] = im[a] - xi;
+          re[a] += xr;
+          im[a] += xi;
+          const t = cr * wr - ci * wi;
+          ci = cr * wi + ci * wr;
+          cr = t;
+        }
+      }
+    }
+  }
+  function fft2(re, im, w, h, inv) {
+    const rr = new Float32Array(w), ri = new Float32Array(w);
+    for (let y = 0; y < h; y++) {
+      const o = y * w;
+      rr.set(re.subarray(o, o + w));
+      ri.set(im.subarray(o, o + w));
+      fft1(rr, ri, w, inv);
+      re.set(rr, o);
+      im.set(ri, o);
+    }
+    const cr = new Float32Array(h), ci = new Float32Array(h);
+    for (let x = 0; x < w; x++) {
+      for (let y = 0; y < h; y++) {
+        cr[y] = re[y * w + x];
+        ci[y] = im[y * w + x];
+      }
+      fft1(cr, ci, h, inv);
+      for (let y = 0; y < h; y++) {
+        re[y * w + x] = cr[y];
+        im[y * w + x] = ci[y];
+      }
+    }
+  }
+
+  // src/postprocessing/glareKernel.ts
+  function buildPSF() {
+    const n = 512, R = n * 0.11, SS = 3, D = Math.PI / 180;
+    const re = new Float32Array(n * n), im = new Float32Array(n * n);
+    const flats = [0, 1, 2, 3, 4, 5].map((k) => (15 + k * 60) * D);
+    const scratches = [
+      { a: 21 * D, o: 0.12 * R, w: 2.2 },
+      { a: 22.5 * D, o: -0.38 * R, w: 1.6 },
+      { a: 19 * D, o: 0.55 * R, w: 1.2 },
+      { a: 152 * D, o: 0.25 * R, w: 1 },
+      { a: 84 * D, o: -0.2 * R, w: 0.8 }
+    ];
+    const r2 = mulberry(3);
+    const dust = Array.from({ length: 7 }, () => ({
+      x: (r2() - 0.5) * 1.4 * R,
+      y: (r2() - 0.5) * 1.4 * R,
+      r: (0.015 + 0.03 * r2()) * R
+    }));
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++) {
+        let acc = 0;
+        for (let sy = 0; sy < SS; sy++)
+          for (let sx = 0; sx < SS; sx++) {
+            const dx = x - n / 2 + (sx + 0.5) / SS - 0.5, dy = y - n / 2 + (sy + 0.5) / SS - 0.5;
+            if (dx * dx + dy * dy > R * R) continue;
+            let ok = true;
+            for (const f of flats)
+              if (dx * Math.cos(f) + dy * Math.sin(f) > R * 0.955) {
+                ok = false;
+                break;
+              }
+            if (ok) {
+              for (const sc of scratches)
+                if (Math.abs(dx * Math.cos(sc.a) + dy * Math.sin(sc.a) - sc.o) < sc.w * 0.5) {
+                  ok = false;
+                  break;
+                }
+            }
+            if (ok) {
+              for (const d of dust)
+                if ((dx - d.x) ** 2 + (dy - d.y) ** 2 < d.r * d.r) {
+                  ok = false;
+                  break;
+                }
+            }
+            if (ok) acc++;
+          }
+        re[y * n + x] = acc / (SS * SS);
+      }
+    fft2(re, im, n, n, false);
+    const P = new Float32Array(n * n);
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++) {
+        const i = (y + n / 2) % n * n + (x + n / 2) % n;
+        P[y * n + x] = re[i] * re[i] + im[i] * im[i];
+      }
+    const bands = [
+      [440, [0.1, 0, 0.85]],
+      [470, [0, 0.15, 1]],
+      [500, [0, 0.6, 0.55]],
+      [530, [0.05, 1, 0.15]],
+      [560, [0.45, 0.95, 0]],
+      [590, [0.95, 0.55, 0]],
+      [620, [1, 0.2, 0]],
+      [650, [0.7, 0.05, 0]]
+    ];
+    const out = new Float32Array(n * n * 3), sum = [0, 0, 0];
+    const samp = (u, v) => {
+      if (u < 0 || v < 0 || u >= n - 1 || v >= n - 1) return 0;
+      const x0 = u | 0, y0 = v | 0, fx = u - x0, fy = v - y0, i = y0 * n + x0;
+      return (P[i] * (1 - fx) + P[i + 1] * fx) * (1 - fy) + (P[i + n] * (1 - fx) + P[i + n + 1] * fx) * fy;
+    };
+    for (const [lam, w] of bands) {
+      const s = lam / 550;
+      for (let y = 0; y < n; y++)
+        for (let x = 0; x < n; x++) {
+          const v = samp(n / 2 + (x - n / 2) / s, n / 2 + (y - n / 2) / s) / (s * s);
+          const o = (y * n + x) * 3;
+          out[o] += v * w[0];
+          out[o + 1] += v * w[1];
+          out[o + 2] += v * w[2];
+        }
+    }
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++) {
+        const r = Math.hypot(x - n / 2, y - n / 2);
+        const w = 1 + 7 * Math.min(1, Math.max(0, (r - 3) / 30));
+        const o = (y * n + x) * 3;
+        out[o] *= w;
+        out[o + 1] *= w;
+        out[o + 2] *= w;
+      }
+    for (let i = 0; i < n * n; i++)
+      for (let c = 0; c < 3; c++) sum[c] += out[i * 3 + c];
+    for (let i = 0; i < n * n; i++)
+      for (let c = 0; c < 3; c++) out[i * 3 + c] /= sum[c];
+    return { n, rgb: out };
+  }
+  function buildKernel(PSF, gX, gY, gSH) {
+    const n = PSF.n, KH = 1.15 * gSH, sc = n / KH;
+    const kr = [0, 1, 2].map(() => ({
+      re: new Float32Array(gX * gY),
+      im: new Float32Array(gX * gY)
+    }));
+    const tot = [0, 0, 0];
+    for (let gy = -gY / 2; gy < gY / 2; gy++)
+      for (let gx = -gX / 2; gx < gX / 2; gx++) {
+        const u = n / 2 + gx * sc, v = n / 2 + gy * sc;
+        if (u < 0 || v < 0 || u >= n - 1 || v >= n - 1) continue;
+        const x0 = u | 0, y0 = v | 0, fx = u - x0, fy = v - y0, i = (gy + gY) % gY * gX + (gx + gX) % gX;
+        for (let c = 0; c < 3; c++) {
+          const P = PSF.rgb, a = (y0 * n + x0) * 3 + c;
+          const val = (P[a] * (1 - fx) + P[a + 3] * fx) * (1 - fy) + (P[a + n * 3] * (1 - fx) + P[a + n * 3 + 3] * fx) * fy;
+          kr[c].re[i] = val;
+          tot[c] += val;
+        }
+      }
+    const norm = 1 / (gX * gY);
+    for (let c = 0; c < 3; c++) {
+      for (let i = 0; i < gX * gY; i++) kr[c].re[i] *= norm / tot[c];
+      fft2(kr[c].re, kr[c].im, gX, gY, false);
+    }
+    const d1 = new Float32Array(gX * gY * 4), d2 = new Float32Array(gX * gY * 4);
+    for (let i = 0; i < gX * gY; i++) {
+      d1[i * 4] = kr[0].re[i];
+      d1[i * 4 + 1] = kr[0].im[i];
+      d1[i * 4 + 2] = kr[1].re[i];
+      d1[i * 4 + 3] = kr[1].im[i];
+      d2[i * 4] = kr[2].re[i];
+      d2[i * 4 + 1] = kr[2].im[i];
+    }
+    return [d1, d2];
+  }
+  var aperture;
+  var last;
+  function glareSpectrum(width, height, fit) {
+    const key = `${width}:${height}:${fit}`;
+    if (last?.key !== key)
+      last = {
+        key,
+        data: buildKernel(aperture ?? (aperture = buildPSF()), width, height, fit)
+      };
+    return last.data;
+  }
+
+  // src/postprocessing/glare.ts
+  function createGlare(device, prog, fullscreen) {
+    const { gl, bindT, target, FFT_FMT } = device;
+    const pFFTg = prog(...shaders.fftGlare);
+    const pGSrc = prog(...shaders.glareSrc);
+    const pGMul = prog(...shaders.glareMul);
+    const pGOut = prog(...shaders.glareOut);
+    return function allocate2({ rt, tex }, hdrRT) {
+      const { w: W, h: H } = hdrRT;
+      const gX = W >= H ? 512 : 256, gY = W >= H ? 256 : 512;
+      const f = Math.min(gX * 0.75 / W, gY * 0.75 / H);
+      const gSW = Math.max(1, Math.round(W * f)), gSH = Math.max(1, Math.round(H * f));
+      const gA = [0, 1].map(() => rt(gX, gY, FFT_FMT, { filter: gl.NEAREST }));
+      const gB = [0, 1].map(() => rt(gX, gY, FFT_FMT, { filter: gl.NEAREST }));
+      const streakRT = rt(gSW, gSH, gl.RGBA16F);
+      const kernels = glareSpectrum(gX, gY, gSH).map((data) => {
+        const t = tex(gX, gY, gl.RGBA32F, { filter: gl.NEAREST });
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gX, gY, gl.RGBA, gl.FLOAT, data);
+        return t;
+      });
+      function fftGrid(pair, sign, src = 0) {
+        gl.useProgram(pFFTg.p);
+        gl.uniform1i(pFFTg.u.uSrc, 0);
+        gl.uniform1f(pFFTg.u.uSign, sign);
+        for (const [horiz, len] of [
+          [1, gX],
+          [0, gY]
+        ]) {
+          gl.uniform1i(pFFTg.u.uHoriz, horiz);
+          gl.uniform1i(pFFTg.u.uHalf, len / 2);
+          for (let p = 1; p < len; p <<= 1) {
+            target(pair[1 - src]);
+            bindT(0, pair[src].t);
+            gl.uniform1i(pFFTg.u.uP, p);
+            fullscreen();
+            src = 1 - src;
+          }
+        }
+        return src;
+      }
+      function renderGlare() {
+        gl.disable(gl.BLEND);
+        gl.useProgram(pGSrc.p);
+        bindT(0, hdrRT.t);
+        gl.uniform1i(pGSrc.u.uSrc, 0);
+        gl.uniform1f(pGSrc.u.uThr, 14);
+        for (const [pair, which] of [
+          [gA, 0],
+          [gB, 1]
+        ]) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, pair[0].fb);
+          gl.viewport(0, 0, gX, gY);
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.viewport(0, 0, gSW, gSH);
+          gl.uniform1f(pGSrc.u.uWhich, which);
+          fullscreen();
+        }
+        const res = [];
+        for (const [pair, K] of [
+          [gA, kernels[0]],
+          [gB, kernels[1]]
+        ]) {
+          let s = fftGrid(pair, -1);
+          target(pair[1 - s]);
+          gl.useProgram(pGMul.p);
+          bindT(0, pair[s].t);
+          bindT(1, K);
+          gl.uniform1i(pGMul.u.uSrc, 0);
+          gl.uniform1i(pGMul.u.uK, 1);
+          fullscreen();
+          s = 1 - s;
+          res.push(pair[fftGrid(pair, 1, s)]);
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, streakRT.fb);
+        gl.viewport(0, 0, streakRT.w, streakRT.h);
+        gl.useProgram(pGOut.p);
+        bindT(0, res[0].t);
+        bindT(1, res[1].t);
+        gl.uniform1i(pGOut.u.uA, 0);
+        gl.uniform1i(pGOut.u.uB, 1);
+        fullscreen();
+      }
+      return { streakRT, renderGlare };
+    };
+  }
+
+  // src/postprocessing/pipeline.ts
+  function glareInterval(fixed, quality, dpr) {
+    return fixed ? 1 : quality < 0.55 ? 3 : dpr > 1.5 ? 2 : 1;
+  }
+  function createPost(device, fullscreen, enableGlare, view) {
+    const { gl, bindT, target } = device;
+    const programs = resourceScope(device);
+    const { prog } = programs;
+    let buffers;
+    let tick = 0;
+    function dispose() {
+      buffers?.dispose();
+      programs.dispose();
+    }
+    try {
+      let resize2 = function(w, h) {
+        const next = allocate(device, w, h, glare, bloom);
+        buffers?.dispose();
+        buffers = next;
+        tick = 0;
+        return next.hdrRT;
+      }, post2 = function(t, exposure, caustics, every, bloomStrength = 1) {
+        if (!buffers) throw Error("Resize postprocessing before rendering");
+        const { hdrRT, qA, qB, b1, b2, b2t, streakRT, renderGlare } = buffers;
+        gl.disable(gl.BLEND);
+        if (renderGlare && tick++ % every === 0) {
+          device.profiler?.pass("Glare");
+          renderGlare();
+        }
+        if (bloom && bloomStrength > 0) {
+          device.profiler?.pass("Bloom");
+          gl.useProgram(pBright.p);
+          bindT(0, hdrRT.t);
+          gl.uniform1i(pBright.u.uSrc, 0);
+          target(qA);
+          gl.uniform1f(pBright.u.uThr, 2.5);
+          fullscreen();
+          gl.useProgram(pBlur.p);
+          gl.uniform1i(pBlur.u.uSrc, 0);
+          target(qB);
+          bindT(0, qA.t);
+          gl.uniform2f(pBlur.u.uDir, 1, 0);
+          fullscreen();
+          target(b1);
+          bindT(0, qB.t);
+          gl.uniform2f(pBlur.u.uDir, 0, 1);
+          fullscreen();
+          gl.useProgram(pCopy.p);
+          target(b2);
+          bindT(0, b1.t);
+          gl.uniform1i(pCopy.u.uSrc, 0);
+          gl.uniform1f(pCopy.u.uK, 1);
+          fullscreen();
+          gl.useProgram(pBlur.p);
+          for (let i = 0; i < 2; i++) {
+            target(b2t);
+            bindT(0, b2.t);
+            gl.uniform2f(pBlur.u.uDir, 1.5, 0);
+            fullscreen();
+            target(b2);
+            bindT(0, b2t.t);
+            gl.uniform2f(pBlur.u.uDir, 0, 1.5);
+            fullscreen();
+          }
+        }
+        device.profiler?.pass("Composite");
+        if (view === "caus") {
+          target(null);
+          gl.useProgram(pCopy.p);
+          bindT(0, caustics);
+          gl.uniform1i(pCopy.u.uSrc, 0);
+          gl.uniform1f(pCopy.u.uK, 0.25);
+          fullscreen();
+          return;
+        }
+        target(null);
+        gl.useProgram(pFinal.p);
+        bindT(0, hdrRT.t);
+        bindT(1, streakRT.t);
+        bindT(2, b1.t);
+        bindT(3, b2.t);
+        gl.uniform1i(pFinal.u.uHdr, 0);
+        gl.uniform1i(pFinal.u.uStreak, 1);
+        gl.uniform1i(pFinal.u.uB1, 2);
+        gl.uniform1i(pFinal.u.uB2, 3);
+        gl.uniform1f(pFinal.u.uExp, exposure);
+        gl.uniform1f(pFinal.u.uBloom, bloomStrength);
+        gl.uniform1f(
+          pFinal.u.uNoPost,
+          view === "nopost" ? 1 : view === "glare" ? 2 : 0
+        );
+        gl.uniform1f(pFinal.u.uTime, t);
+        gl.uniform2f(pFinal.u.uRes, hdrRT.w, hdrRT.h);
+        fullscreen();
+      };
+      var resize = resize2, post = post2;
+      const pBright = prog(...shaders.bright);
+      const pBlur = prog(...shaders.blur);
+      const pCopy = prog(...shaders.copy);
+      const pFinal = prog(...shaders.final);
+      const bloom = view !== "glare" && view !== "nopost" && view !== "caus";
+      const glare = enableGlare && device.extF32 && (bloom || view === "glare") ? createGlare(device, prog, fullscreen) : void 0;
+      return { resize: resize2, post: post2, dispose };
+    } catch (error) {
+      dispose();
+      throw error;
+    }
+  }
+
+  // src/app/resize.ts
+  function resizeTarget(canvas, current, width, height, scale, allocate2) {
+    const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+    if (current?.w === w && current.h === h) return current;
+    const target = allocate2(w, h);
+    canvas.width = w;
+    canvas.height = h;
+    return target;
+  }
+
+  // src/webgl/fullscreen.ts
+  function fullscreenTriangle(gl, scope) {
+    const vao = scope.vertexArray();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, scope.buffer());
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 3, -1, -1, 3]),
+      gl.STATIC_DRAW
+    );
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    return () => {
+      gl.bindVertexArray(vao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+  }
+
+  // src/simulation/vegetation.ts
+  var tile = 256;
+  var atlasWidth = 4 * tile;
+  var atlasHeight = 2 * tile;
+  function growCoast() {
+    const pixels = new Uint8ClampedArray(atlasWidth * atlasHeight * 4);
+    const rand = mulberry(528);
+    for (let id = 0; id < 8; id++) {
+      let mark2 = function(x, y, r, g, b) {
+        const col = Math.round(x), row = Math.round(y);
+        if (col < 2 || row < 2 || col >= tile - 2 || row >= tile - 2) return;
+        const i = 4 * ((bottom + row) * atlasWidth + left + col);
+        pixels[i] = r;
+        pixels[i + 1] = g;
+        pixels[i + 2] = b;
+        pixels[i + 3] = 255;
+      }, twig2 = function(x, y, endX, endY, width) {
+        const steps = Math.ceil(Math.hypot(endX - x, endY - y)) + 1;
+        for (let j = 0; j < steps; j++) {
+          const f = j / steps;
+          for (let w = -width; w <= width; w++)
+            mark2(
+              x + (endX - x) * f + w,
+              y + (endY - y) * f,
+              83 + 6 * w,
+              61 + 5 * w,
+              39 + 4 * w
+            );
+        }
+      }, foliage2 = function(x, y, size, light) {
+        for (let k = 0; k < size * size * 1.8; k++) {
+          const angle = rand() * Math.PI * 2, d = rand() * size;
+          const dx = Math.sin(angle) * d, dy = Math.cos(angle) * d * 0.68;
+          const value = light * (0.45 + 0.7 * rand() + dy / size * 0.6);
+          mark2(x + dx, y + dy, 74 * value, 88 * value, 50 * value);
+        }
+      };
+      var mark = mark2, twig = twig2, foliage = foliage2;
+      const left = id % 4 * tile, bottom = Math.floor(id / 4) * tile;
+      if (id < 4) {
+        const lean = (rand() - 0.5) * 31;
+        for (let i = 0; i < 245; i++) {
+          const t = i / 245;
+          twig2(
+            128 + lean * t,
+            i,
+            128 + lean * t,
+            i + 1,
+            Math.floor(4 * (1 - t) + 0.4)
+          );
+        }
+        for (let layer = 0; layer < 38; layer++) {
+          const t = layer / 38, y = 39 + 202 * t, x = 128 + lean * y / 245;
+          for (const side of [-1, 1]) {
+            const span = side * (7 + 96 * Math.pow(1 - t, 0.54 + id * 0.16)) * (0.26 + 0.83 * rand());
+            const lift = rand() * 26 - 23 + 15 * t;
+            twig2(x, y, x + span, y + lift, 0);
+            const brightness = 0.4 + 0.5 * rand() + 0.42 * t;
+            for (let j = 0; j < 15; j++) {
+              const f = rand();
+              foliage2(
+                x + span * f,
+                y + lift * f + rand() * 9,
+                3 + 9 * rand() * (1 - f * 0.6),
+                brightness
+              );
+            }
+          }
+        }
+      } else if (id < 6) {
+        for (let i = 0; i < 53; i++) {
+          const dx = (rand() - 0.5) * 206, y = 35 + rand() * 131 * Math.sqrt(1 - (dx / 108) ** 2);
+          twig2(128 + dx * 0.15, 1, 128 + dx, y, 1);
+          for (let j = 0; j < 14; j++)
+            foliage2(
+              128 + dx + rand() * 27 - 14,
+              y + rand() * 45 - 16,
+              6 + rand() * 11,
+              0.37 + 0.62 * rand() + y / 420
+            );
+        }
+      } else {
+        for (let i = 0; i < 114; i++) {
+          const base = (rand() - 0.5) * 148, lean = base * 0.44 + rand() * 66 - 33;
+          const height = (0.28 + 0.7 * rand()) * (227 - Math.abs(base));
+          const tint = 0.42 + 0.7 * rand();
+          for (let y = 2; y < height; y++) {
+            const t = y / height, x = 128 + base + lean * t * t;
+            const k = tint * (0.55 + 0.72 * t);
+            mark2(x, y, 149 * k, 143 * k, 61 * k);
+            if (t < 0.64) mark2(x + 1, y, 102 * k, 103 * k, 37 * k);
+          }
+        }
+      }
+    }
+    return new Uint8Array(pixels.buffer);
+  }
+
+  // src/app/renderer.ts
+  var DEPTH = 1.6;
+  function createWaterPass(device, scope, fullscreen, ocean, ripples, getCaustics, pebTex, initialShore, initialVegetation, mode, output) {
+    const { gl, bindT, target } = device;
+    const { surfRT, L: L2 } = ocean;
+    const cache = {};
+    const failed = /* @__PURE__ */ new Set();
+    const completion = mode === "full" ? gl.getExtension("KHR_parallel_shader_compile")?.COMPLETION_STATUS_KHR : void 0;
+    let pending;
+    function fail(key, error) {
+      if (gl.isContextLost()) throw error;
+      console.warn("Shader unavailable: " + key, error);
+      failed.add(key);
+      if (key === "water") mode = "safe";
+    }
+    function prepare(shore, vegetation) {
+      if (pending) {
+        const { job, key } = pending;
+        if (!gl.getProgramParameter(job.p, completion)) return false;
+        pending = void 0;
+        try {
+          cache[key] = job.finish();
+        } catch (error) {
+          job.dispose();
+          fail(key, error);
+        }
+      }
+      if (mode === "lagoon" && !cache.water) {
+        try {
+          cache.water = scope.prog(...lagoonWater);
+        } catch (error) {
+          fail("water", error);
+        }
+      }
+      if (mode === "full") {
+        for (const key of ["coast", "sand", "water"]) {
+          if (key !== "water" && shore <= 0 || key === "coast" && vegetation <= 0 || failed.has(key))
+            continue;
+          const variant = key === "sand" ? bareCoast : shaders[key];
+          try {
+            if (!cache[key] && completion !== void 0) {
+              pending = { key, job: scope.link(...variant) };
+              output.status("Preparing Full \xB7 " + variant[2] + "\u2026", false);
+              return false;
+            }
+            cache[key] ?? (cache[key] = scope.prog(...variant));
+            break;
+          } catch (error) {
+            fail(key, error);
+          }
+        }
+      }
+      if (mode === "safe") cache.water ?? (cache.water = scope.prog(...compactWater));
+      return true;
+    }
+    function program(shore, vegetation) {
+      if (shore > 0 && mode === "full")
+        return (vegetation > 0 ? cache.coast : void 0) ?? cache.sand ?? cache.water;
+      return cache.water;
+    }
+    function resolveShore(shore, vegetation) {
+      return program(shore, vegetation) === cache.water ? 0 : shore;
+    }
+    let atlas;
+    function plants() {
+      if (!atlas) {
+        atlas = scope.tex(atlasWidth, atlasHeight, gl.SRGB8_ALPHA8, {
+          mip: true
+        });
+        gl.texSubImage2D(
+          gl.TEXTURE_2D,
+          0,
+          0,
+          0,
+          atlasWidth,
+          atlasHeight,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          growCoast()
+        );
+        gl.generateMipmap(gl.TEXTURE_2D);
+      }
+      return atlas;
+    }
+    const { optics } = output;
+    const supportsRocks = () => mode === "full";
+    let active = "";
+    function ready(shore, vegetation) {
+      if (!prepare(shore, vegetation)) {
+        active = "";
+        return false;
+      }
+      if (active !== mode) {
+        active = mode;
+        output.status("Active: " + mode, supportsRocks());
+      }
+      return true;
+    }
+    if (completion === void 0) ready(initialShore, initialVegetation);
+    function render(hdrRT, B, t, {
+      SUNV: manual,
+      density,
+      seabed,
+      tint,
+      caustic,
+      clouds,
+      leaves,
+      boulders,
+      shore,
+      vegetation,
+      waves,
+      grass,
+      bubbles,
+      particles,
+      rays
+    }, sky, weather, quality, fov, burst, waveClock) {
+      const pMain = program(shore, vegetation);
+      const bare = pMain !== cache.coast;
+      const SUNV = sky?.SUNV ?? manual;
+      const { w: W, h: H } = hdrRT;
+      device.profiler?.pass("Caustics");
+      const caustics = getCaustics();
+      const causShift = caustics.render(SUNV, surfRT.t);
+      device.profiler?.pass("Water");
+      target(hdrRT);
+      gl.disable(gl.BLEND);
+      gl.useProgram(pMain.p);
+      if (!bare && shore > 0 && vegetation > 0) bindT(5, plants());
+      bindT(0, surfRT.t);
+      bindT(1, caustics.texture);
+      bindT(2, pebTex);
+      bindT(3, ripples.texture);
+      bindT(4, ripples.field);
+      const u = pMain.u;
+      if (mode === "lagoon")
+        for (const input of optics)
+          gl.uniform1f(u["u" + input.id], input.valueAsNumber / 100);
+      gl.uniform1i(u.uField, 4);
+      gl.uniform1i(u.uBed, beds.indexOf(seabed));
+      gl.uniform1f(u.uEntry, burst);
+      gl.uniform1f(u.uNight, sky?.night ?? 0);
+      gl.uniform1f(u.uMoon, sky?.moon ? 1 : 0);
+      gl.uniform1f(u.uPower, sky?.power ?? 1);
+      gl.uniform1f(u.uClouds, clouds);
+      gl.uniform1f(u.uBubbles, bubbles);
+      gl.uniform1f(u.uParticles, particles);
+      gl.uniform1f(u.uRays, rays);
+      gl.uniform1i(u.uLayers, quality < 0.65 ? 2 : quality < 0.85 ? 4 : 6);
+      gl.uniform1f(u.uGrass, grass);
+      if (shore > 0) {
+        if (!bare) {
+          gl.uniform1i(u.uPlants, vegetation > 0 ? 5 : 2);
+          gl.uniform1f(u.uVegetation, vegetation);
+        }
+        gl.uniform1f(u.uShore, shore);
+        gl.uniform1f(u.uWaveHeight, waves);
+        gl.uniform1f(u.uWaveClock, waveClock);
+      }
+      gl.uniform1f(u.uBoulders, boulders);
+      gl.uniform1f(u.uLeaves, leaves);
+      gl.uniform2f(u.uWind, weather.vx, weather.vz);
+      gl.uniform2f(u.uDrift, weather.x, weather.z);
+      gl.uniform1f(u.uRain, weather.rain);
+      gl.uniform1f(u.uFog, weather.fog);
+      gl.uniform1f(u.uFlash, weather.flash);
+      gl.uniform1f(u.uDensity, density);
+      gl.uniform1f(u.uTint, tint);
+      gl.uniform1f(u.uCaustic, caustic);
+      gl.uniform1i(u.uSurf, 0);
+      gl.uniform1i(u.uCaus, 1);
+      gl.uniform1i(u.uPeb, 2);
+      gl.uniform1i(u.uRip, 3);
+      gl.uniform3fv(u.uCam, B.pos);
+      gl.uniform3fv(u.uR, B.r);
+      gl.uniform3fv(u.uU, B.u);
+      gl.uniform3fv(u.uF, B.f);
+      gl.uniform3fv(u.uSun, SUNV);
+      gl.uniform1f(u.uTanF, Math.tan(fov / 2));
+      gl.uniform1f(u.uAspect, W / H);
+      gl.uniform1f(u.uL, L2);
+      gl.uniform1f(u.uDepth, DEPTH);
+      gl.uniform1f(u.uTime, t);
+      gl.uniform1f(u.uRipSize, ripples.size);
+      gl.uniform2fv(u.uRipCenter, ripples.center);
+      gl.uniform2fv(u.uCausShift, causShift);
+      fullscreen();
+    }
+    return Object.assign(render, { ready, resolveShore, supportsRocks });
+  }
+
+  // src/app/engine.ts
+  function createEngine(canvas, config, output, resources) {
+    const { own } = resources;
+    const { mode, dpr, shore, vegetation } = config;
+    let { width: innerWidth, height: innerHeight } = config;
+    const query = new URLSearchParams(config.query), options = readOptions(query), fixed = options.time !== null;
+    const device = createDevice(canvas, fixed, query.has("debug")), { gl } = device;
+    const { profiler } = device;
+    if (profiler) own(profiler);
+    const scope = own(resourceScope(device));
+    const fullscreen = fullscreenTriangle(gl, scope);
+    const ocean = own(createOcean(device, fullscreen));
+    const ripples = own(createRipples(device, fullscreen, mode === "full"));
+    const plan = qualityPlan(query, fixed, dpr);
+    let startup = plan.adaptive ? new Startup() : null;
+    const gate = own(frameGate(gl));
+    const eco = query.get("caustics") === "eco";
+    let caustics = createCaustics(
+      device,
+      ocean.L,
+      DEPTH,
+      eco || query.get("caustics") !== "rgb" && (!!startup || query.get("quality") === "low")
+    );
+    own({ dispose: () => caustics.dispose() });
+    const texture = scope.tex(1024, 1024, gl.SRGB8_ALPHA8, {
+      wrap: gl.REPEAT,
+      mip: true,
+      aniso: 16
+    });
+    const water = createWaterPass(
+      device,
+      scope,
+      fullscreen,
+      ocean,
+      ripples,
+      () => caustics,
+      texture,
+      shore,
+      vegetation,
+      mode,
+      output
+    );
+    let pipeline = createPost(
+      device,
+      fullscreen,
+      !startup && plan.glare,
+      query.get("view")
+    );
+    own({ dispose: () => pipeline.dispose() });
+    let quality = startup ? initialScale(innerWidth, innerHeight, dpr) : plan.scale;
+    let hdr = resizeTarget(
+      canvas,
+      void 0,
+      innerWidth,
+      innerHeight,
+      dpr * quality,
+      pipeline.resize
+    );
+    function resize(force = false) {
+      hdr = resizeTarget(
+        canvas,
+        force ? void 0 : hdr,
+        innerWidth,
+        innerHeight,
+        dpr * quality,
+        pipeline.resize
+      );
+    }
+    const adaptive = new AdaptiveQuality();
+    const wind = new WeatherMotion();
+    let waveTime = 0;
+    let rendered = 0;
+    let sampleStart = 0, intervals = 0;
+    function draw(frame) {
+      const { state, sky, fov, burst, basis, t, dt, seconds, tap, anchor } = frame;
+      innerWidth = frame.width;
+      innerHeight = frame.height;
+      if (seconds === 0) intervals = 0;
+      if (!water.ready(state.shore, state.vegetation)) return false;
+      if (startup) {
+        const next = startup.sample(seconds, quality, plan.scale);
+        if (next !== quality) {
+          if (next === plan.scale) {
+            startup = null;
+            if (!eco && query.get("caustics") !== "rgb") {
+              const full = createCaustics(device, ocean.L, DEPTH);
+              caustics.dispose();
+              caustics = full;
+            }
+            if (plan.glare) {
+              const post = createPost(
+                device,
+                fullscreen,
+                true,
+                query.get("view")
+              );
+              pipeline.dispose();
+              pipeline = post;
+            }
+          }
+          quality = next;
+          resize(!startup && plan.glare);
+        }
+      } else if (plan.adaptive) {
+        quality = adaptive.sample(seconds, quality);
+      }
+      resize();
+      profiler?.begin();
+      profiler?.pass("Ocean FFT");
+      try {
+        const weather = wind.sample(
+          state.weather,
+          t,
+          fixed ? rendered === 0 ? t : 0 : dt
+        );
+        waveTime += dt * state.speed;
+        ocean.runFFT(
+          (options.time ?? waveTime) * 0.9,
+          Math.min(1.8, state.waves * (1 + weather.gust * 0.5)),
+          weather
+        );
+        const dropCenter = [...ripples.center];
+        if (tap) shiftWindow(dropCenter, basis);
+        const project = (point) => projectDrop(
+          point[0] / innerWidth * 2 - 1,
+          1 - point[1] / innerHeight * 2,
+          basis,
+          fov,
+          hdr.w / hdr.h,
+          dropCenter,
+          ripples.size
+        );
+        const drop = tap ? project(tap) : null;
+        const from = anchor && tap ? project(anchor) : null;
+        if (anchor && tap) {
+          if (drop) drop[3] *= 0.24;
+        }
+        if (drop) drop[3] *= state.strength;
+        output.sound({
+          immersion: Math.max(0, Math.min(1, -basis.pos[1] * 6)),
+          gust: weather.gust,
+          rain: weather.rain,
+          flash: weather.flash,
+          waves: state.waves,
+          speed: state.speed,
+          drop: drop ? drop[3] / 0.07 : 0
+        });
+        const shore2 = water.resolveShore(state.shore, state.vegetation);
+        const boulders = water.supportsRocks() ? 1 - (1 - state.boulders) ** 2.4 : 0;
+        ripples.step(basis, drop, weather.rain, from, {
+          bed: beds.indexOf(state.seabed),
+          shore: shore2,
+          boulders,
+          surface: ocean.surfRT.t,
+          length: ocean.L
+        });
+        water(
+          hdr,
+          basis,
+          t,
+          { ...state, shore: shore2, boulders },
+          sky,
+          weather,
+          quality,
+          fov,
+          burst,
+          options.time ?? waveTime
+        );
+        pipeline.post(
+          t,
+          state.exposure,
+          caustics.texture,
+          glareInterval(fixed, quality, dpr),
+          state.bloom
+        );
+      } finally {
+        profiler?.finish();
+      }
+      if (profiler) {
+        const now = performance.now();
+        if (!intervals) sampleStart = now;
+        if (++intervals >= 16 || now - sampleStart >= 500 || fixed) {
+          output.stats(
+            !fixed && intervals > 1 ? (now - sampleStart) / (intervals - 1) : 0,
+            hdr.w,
+            hdr.h,
+            quality,
+            profiler.report()
+          );
+          intervals = 1;
+          sampleStart = now;
+        }
+      }
+      rendered++;
+      if (!fixed) gate.submit();
+      return true;
+    }
+    return { gl, texture, draw, available: gate.available };
+  }
+
+  // src/app/lifecycle.ts
+  function lifecycle() {
+    const controller = new AbortController();
+    const cleanup = [];
+    function own(resource) {
+      cleanup.push(() => resource.dispose());
+      return resource;
+    }
+    function dispose() {
+      controller.abort();
+      while (cleanup.length) cleanup.pop()();
+    }
+    return { signal: controller.signal, own, dispose };
+  }
+
+  // src/app/worker.ts
+  function workerRenderer(send) {
+    const resources = lifecycle();
+    const canvas = new OffscreenCanvas(1, 1);
+    let engine;
+    function fail(error) {
+      resources.dispose();
+      send({ type: "failed", message: String(error) });
+    }
+    canvas.addEventListener(
+      "webglcontextlost",
+      () => fail("Worker context lost"),
+      { signal: resources.signal }
+    );
+    function draw(frame) {
+      try {
+        let deliver2 = function() {
+          if (engine.available()) send({ type: "frame", bitmap }, [bitmap]);
+          else setTimeout(deliver2, 4);
+        };
+        var deliver = deliver2;
+        if (!engine.draw(frame)) {
+          setTimeout(() => draw(frame), 16);
+          return;
+        }
+        const bitmap = canvas.transferToImageBitmap();
+        deliver2();
+      } catch (error) {
+        fail(error);
+      }
+    }
+    return async (request) => {
+      if ("frame" in request) return draw(request.frame);
+      try {
+        const { config, bed } = request;
+        engine = createEngine(
+          canvas,
+          config,
+          {
+            optics: [],
+            status: (message, rocks) => send({ type: "status", message, rocks }),
+            sound: (data) => send({ type: "sound", data }),
+            stats: (...data) => send({ type: "stats", data })
+          },
+          resources
+        );
+        const { gl, texture } = engine;
+        const image = await createImageBitmap(await (await fetch(bed)).blob());
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texSubImage2D(
+          gl.TEXTURE_2D,
+          0,
+          0,
+          0,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          image
+        );
+        image.close();
+        gl.generateMipmap(gl.TEXTURE_2D);
+        send({ type: "ready" });
+      } catch (error) {
+        fail(error);
+      }
+    };
+  }
+
+  // src/workerEntry.ts
+  var receive = workerRenderer(
+    (reply, transfer = []) => self.postMessage(reply, { transfer })
+  );
+  self.onmessage = ({ data }) => void receive(data);
+})();
+</script><script>
 "use strict";
 var Clearwater = (() => {
   var __defProp = Object.defineProperty;
@@ -1096,130 +3108,6 @@ var Clearwater = (() => {
       },
       finish
     };
-  }
-
-  // src/performance/startup.ts
-  function initialScale(width, height, dpr) {
-    return Math.min(0.65, Math.sqrt(25e4 / Math.max(1, width * height)) / dpr);
-  }
-  var Startup = class {
-    constructor() {
-      __publicField(this, "fast", 0);
-    }
-    sample(seconds, scale, goal) {
-      if (seconds <= 0) return scale;
-      if (seconds > 0.024) {
-        this.fast = 0;
-        return seconds > 0.033 ? Math.max(Math.min(0.16, scale), scale * 0.75) : scale;
-      }
-      if (++this.fast < 8) return scale;
-      this.fast = 0;
-      return Math.min(goal, scale * 1.4);
-    }
-  };
-  function frameGate(gl) {
-    let pending = null;
-    function dispose() {
-      if (pending) gl.deleteSync(pending);
-      pending = null;
-    }
-    return {
-      available() {
-        if (!pending) return true;
-        if (gl.clientWaitSync(pending, 0, 0) === gl.TIMEOUT_EXPIRED) return false;
-        dispose();
-        return true;
-      },
-      submit() {
-        pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      },
-      dispose
-    };
-  }
-
-  // src/ui/range.ts
-  function label(slider, text) {
-    slider.setAttribute("aria-valuetext", text);
-    slider.previousElementSibling.value = text;
-    slider.style.setProperty(
-      "--position",
-      `${100 * (slider.valueAsNumber - Number(slider.min)) / (Number(slider.max) - Number(slider.min))}%`
-    );
-  }
-  function paint(input, unit = "%") {
-    label(input, input.value + unit);
-  }
-
-  // src/ui/waterEffects.ts
-  var defaults = {
-    shore: 0,
-    vegetation: 72,
-    boulders: 0,
-    grass: 0,
-    leaves: 0,
-    bubbles: 0,
-    particles: 100,
-    rays: 0
-  };
-  var keys = Object.keys(defaults);
-  function valid(key, n) {
-    return Number.isInteger(n) && n >= 0 && n <= (key === "particles" ? 200 : 100);
-  }
-  function waterEffects(form) {
-    const bed = form.querySelector("#seabed");
-    const field = (key) => form.querySelector("#" + key);
-    function read(divisor = 1) {
-      const result = { ...defaults };
-      for (const key of keys) {
-        const slider = field(key);
-        paint(slider);
-        result[key] = slider.valueAsNumber / divisor;
-      }
-      return { ...result, seabed: bed.value };
-    }
-    function apply(values = {}) {
-      const { seabed = "mixed" } = values;
-      if (!beds.includes(seabed)) throw Error("Invalid seabed");
-      const next = { ...defaults };
-      for (const key of keys) {
-        const n = values[key];
-        if (n === void 0) continue;
-        if (!valid(key, n)) throw Error("Invalid water effect");
-        next[key] = n;
-      }
-      bed.value = seabed;
-      for (const key of keys) field(key).valueAsNumber = next[key];
-    }
-    function configure(query) {
-      const selected = query.get("bed") ?? "";
-      let changed = beds.includes(selected);
-      if (changed) bed.value = selected;
-      for (const key of keys) {
-        const n = Number(query.get(key) || NaN);
-        if (valid(key, n)) {
-          field(key).valueAsNumber = n;
-          changed = true;
-        }
-      }
-      if (changed) form.dispatchEvent(new Event("input"));
-    }
-    return { read, apply, configure };
-  }
-  var beds = ["mixed", "sand", "river", "rock"];
-
-  // src/simulation/rippleWindow.ts
-  var RN = 256;
-  var RSIZE = 7;
-  var TEXEL = RSIZE / RN;
-  function shiftWindow(center, { pos, f }) {
-    const look = pos[1] < 0 ? -pos[1] / Math.max(f[1], 0.35) : -pos[1] / Math.min(f[1], -0.2);
-    return [0, 2].map((axis, i) => {
-      const cells = Math.round(
-        (pos[axis] + f[axis] * look * 0.9 - center[i]) / TEXEL
-      );
-      center[i] += cells * TEXEL;
-      return cells / RN;
-    });
   }
 
   // src/ui/travel.ts
@@ -1300,6 +3188,19 @@ var Clearwater = (() => {
     const yaw = Math.sin(phase) * (moon ? 1.15 : -1.15);
     const power = Math.min(1, Math.abs(height) * 6);
     return { SUNV: direction(yaw, elevation), moon, night, power };
+  }
+
+  // src/ui/range.ts
+  function label(slider, text) {
+    slider.setAttribute("aria-valuetext", text);
+    slider.previousElementSibling.value = text;
+    slider.style.setProperty(
+      "--position",
+      `${100 * (slider.valueAsNumber - Number(slider.min)) / (Number(slider.max) - Number(slider.min))}%`
+    );
+  }
+  function paint(input, unit = "%") {
+    label(input, input.value + unit);
   }
 
   // src/simulation/weather.ts
@@ -1752,24 +3653,6 @@ var Clearwater = (() => {
       frame(frame) {
         engine?.frame(frame);
       }
-    };
-  }
-
-  // src/performance/quality.ts
-  var presets = /* @__PURE__ */ new Map([
-    ["low", 0.5],
-    ["medium", 0.72],
-    ["high", 0.9],
-    ["ultra", 1]
-  ]);
-  function qualityPlan(query, fixed, dpr) {
-    const name = query.get("quality") ?? "auto";
-    const custom = name === "custom" ? Number(query.get("scale")) : NaN;
-    const scale = custom >= 0.42 && custom <= 1 ? custom : presets.get(name);
-    return {
-      scale: scale ?? (fixed ? 1 : dpr > 1.5 ? 0.72 : 0.95),
-      adaptive: !fixed && scale === void 0,
-      glare: name !== "low" && !query.has("noglare")
     };
   }
 
@@ -2580,6 +4463,21 @@ const int HALF_GRID = GRID_SIZE / 2;
     }
   }
 
+  // src/simulation/rippleWindow.ts
+  var RN = 256;
+  var RSIZE = 7;
+  var TEXEL = RSIZE / RN;
+  function shiftWindow(center, { pos, f }) {
+    const look = pos[1] < 0 ? -pos[1] / Math.max(f[1], 0.35) : -pos[1] / Math.min(f[1], -0.2);
+    return [0, 2].map((axis, i) => {
+      const cells = Math.round(
+        (pos[axis] + f[axis] * look * 0.9 - center[i]) / TEXEL
+      );
+      center[i] += cells * TEXEL;
+      return cells / RN;
+    });
+  }
+
   // src/simulation/ripples.ts
   function createRipples(device, fullscreen, rocksEnabled = true) {
     const { gl, target, bindT } = device;
@@ -3338,6 +5236,63 @@ const int HALF_GRID = GRID_SIZE / 2;
     };
   }
 
+  // src/ui/waterEffects.ts
+  var defaults = {
+    shore: 0,
+    vegetation: 72,
+    boulders: 0,
+    grass: 0,
+    leaves: 0,
+    bubbles: 0,
+    particles: 100,
+    rays: 0
+  };
+  var keys = Object.keys(defaults);
+  function valid(key, n) {
+    return Number.isInteger(n) && n >= 0 && n <= (key === "particles" ? 200 : 100);
+  }
+  function waterEffects(form) {
+    const bed = form.querySelector("#seabed");
+    const field = (key) => form.querySelector("#" + key);
+    function read(divisor = 1) {
+      const result = { ...defaults };
+      for (const key of keys) {
+        const slider = field(key);
+        paint(slider);
+        result[key] = slider.valueAsNumber / divisor;
+      }
+      return { ...result, seabed: bed.value };
+    }
+    function apply(values = {}) {
+      const { seabed = "mixed" } = values;
+      if (!beds.includes(seabed)) throw Error("Invalid seabed");
+      const next = { ...defaults };
+      for (const key of keys) {
+        const n = values[key];
+        if (n === void 0) continue;
+        if (!valid(key, n)) throw Error("Invalid water effect");
+        next[key] = n;
+      }
+      bed.value = seabed;
+      for (const key of keys) field(key).valueAsNumber = next[key];
+    }
+    function configure(query) {
+      const selected = query.get("bed") ?? "";
+      let changed = beds.includes(selected);
+      if (changed) bed.value = selected;
+      for (const key of keys) {
+        const n = Number(query.get(key) || NaN);
+        if (valid(key, n)) {
+          field(key).valueAsNumber = n;
+          changed = true;
+        }
+      }
+      if (changed) form.dispatchEvent(new Event("input"));
+    }
+    return { read, apply, configure };
+  }
+  var beds = ["mixed", "sand", "river", "rock"];
+
   // src/ui/weather.ts
   function bindWeather(form, signal) {
     const keys2 = ["rain", "wind", "bearing", "fog"];
@@ -3474,7 +5429,7 @@ const int HALF_GRID = GRID_SIZE / 2;
     "caustic",
     "bloom"
   ];
-  var presets2 = {
+  var presets = {
     lagoon: {
       density: 72,
       tint: 75,
@@ -3600,7 +5555,7 @@ const int HALF_GRID = GRID_SIZE / 2;
     ))
       button.addEventListener(
         "click",
-        () => apply(presets2[button.dataset.preset]),
+        () => apply(presets[button.dataset.preset]),
         { signal }
       );
     const tabs = form.querySelectorAll("[aria-controls]");
@@ -3745,34 +5700,6 @@ ${details}` : "");
     return { signal: controller.signal, own, dispose };
   }
 
-  // src/app/resize.ts
-  function resizeTarget(canvas, current, width, height, scale, allocate2) {
-    const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
-    if (current?.w === w && current.h === h) return current;
-    const target = allocate2(w, h);
-    canvas.width = w;
-    canvas.height = h;
-    return target;
-  }
-
-  // src/webgl/fullscreen.ts
-  function fullscreenTriangle(gl, scope) {
-    const vao = scope.vertexArray();
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, scope.buffer());
-    gl.bufferData(
-      gl.ARRAY_BUFFER,
-      new Float32Array([-1, -1, 3, -1, -1, 3]),
-      gl.STATIC_DRAW
-    );
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    return () => {
-      gl.bindVertexArray(vao);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-    };
-  }
-
   // src/webgl/textureLoader.ts
   function loadBed(gl, texture, src, signal, ready, fail) {
     const image = new Image();
@@ -3800,6 +5727,91 @@ ${details}` : "");
       { signal }
     );
     image.src = src;
+  }
+
+  // src/performance/startup.ts
+  function initialScale(width, height, dpr) {
+    return Math.min(0.65, Math.sqrt(25e4 / Math.max(1, width * height)) / dpr);
+  }
+  var Startup = class {
+    constructor() {
+      __publicField(this, "fast", 0);
+    }
+    sample(seconds, scale, goal) {
+      if (seconds <= 0) return scale;
+      if (seconds > 0.024) {
+        this.fast = 0;
+        return seconds > 0.033 ? Math.max(Math.min(0.16, scale), scale * 0.75) : scale;
+      }
+      if (++this.fast < 8) return scale;
+      this.fast = 0;
+      return Math.min(goal, scale * 1.4);
+    }
+  };
+  function frameGate(gl) {
+    let pending = null;
+    function dispose() {
+      if (pending) gl.deleteSync(pending);
+      pending = null;
+    }
+    return {
+      available() {
+        if (!pending) return true;
+        if (gl.clientWaitSync(pending, 0, 0) === gl.TIMEOUT_EXPIRED) return false;
+        dispose();
+        return true;
+      },
+      submit() {
+        pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      },
+      dispose
+    };
+  }
+
+  // src/performance/quality.ts
+  var presets2 = /* @__PURE__ */ new Map([
+    ["low", 0.5],
+    ["medium", 0.72],
+    ["high", 0.9],
+    ["ultra", 1]
+  ]);
+  function qualityPlan(query, fixed, dpr) {
+    const name = query.get("quality") ?? "auto";
+    const custom = name === "custom" ? Number(query.get("scale")) : NaN;
+    const scale = custom >= 0.42 && custom <= 1 ? custom : presets2.get(name);
+    return {
+      scale: scale ?? (fixed ? 1 : dpr > 1.5 ? 0.72 : 0.95),
+      adaptive: !fixed && scale === void 0,
+      glare: name !== "low" && !query.has("noglare")
+    };
+  }
+
+  // src/app/resize.ts
+  function resizeTarget(canvas, current, width, height, scale, allocate2) {
+    const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+    if (current?.w === w && current.h === h) return current;
+    const target = allocate2(w, h);
+    canvas.width = w;
+    canvas.height = h;
+    return target;
+  }
+
+  // src/webgl/fullscreen.ts
+  function fullscreenTriangle(gl, scope) {
+    const vao = scope.vertexArray();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, scope.buffer());
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 3, -1, -1, 3]),
+      gl.STATIC_DRAW
+    );
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    return () => {
+      gl.bindVertexArray(vao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
   }
 
   // src/simulation/vegetation.ts
@@ -3902,14 +5914,13 @@ ${details}` : "");
 
   // src/app/renderer.ts
   var DEPTH = 1.6;
-  function createWaterPass(device, scope, fullscreen, ocean, ripples, getCaustics, pebTex, initialShore, initialVegetation, mode) {
+  function createWaterPass(device, scope, fullscreen, ocean, ripples, getCaustics, pebTex, initialShore, initialVegetation, mode, output) {
     const { gl, bindT, target } = device;
     const { surfRT, L: L2 } = ocean;
     const cache = {};
     const failed = /* @__PURE__ */ new Set();
     const completion = mode === "full" ? gl.getExtension("KHR_parallel_shader_compile")?.COMPLETION_STATUS_KHR : void 0;
     let pending;
-    const status = document.getElementById("activeShader");
     function fail(key, error) {
       if (gl.isContextLost()) throw error;
       console.warn("Shader unavailable: " + key, error);
@@ -3943,7 +5954,7 @@ ${details}` : "");
           try {
             if (!cache[key] && completion !== void 0) {
               pending = { key, job: scope.link(...variant) };
-              status.textContent = "Preparing Full \xB7 " + variant[2] + "\u2026";
+              output.status("Preparing Full \xB7 " + variant[2] + "\u2026", false);
               return false;
             }
             cache[key] ?? (cache[key] = scope.prog(...variant));
@@ -3985,9 +5996,7 @@ ${details}` : "");
       }
       return atlas;
     }
-    const optics = Array.from(
-      document.querySelectorAll("#optics input")
-    );
+    const { optics } = output;
     const supportsRocks = () => mode === "full";
     let active = "";
     function ready(shore, vegetation) {
@@ -3997,8 +6006,7 @@ ${details}` : "");
       }
       if (active !== mode) {
         active = mode;
-        status.textContent = "Active: " + mode;
-        document.getElementById("boulders").disabled = !supportsRocks();
+        output.status("Active: " + mode, supportsRocks());
       }
       return true;
     }
@@ -4094,6 +6102,291 @@ ${details}` : "");
     return Object.assign(render, { ready, resolveShore, supportsRocks });
   }
 
+  // src/app/engine.ts
+  function createEngine(canvas, config, output, resources) {
+    const { own } = resources;
+    const { mode, dpr, shore, vegetation } = config;
+    let { width: innerWidth2, height: innerHeight2 } = config;
+    const query = new URLSearchParams(config.query), options = readOptions(query), fixed = options.time !== null;
+    const device = createDevice(canvas, fixed, query.has("debug")), { gl } = device;
+    const { profiler } = device;
+    if (profiler) own(profiler);
+    const scope = own(resourceScope(device));
+    const fullscreen = fullscreenTriangle(gl, scope);
+    const ocean = own(createOcean(device, fullscreen));
+    const ripples = own(createRipples(device, fullscreen, mode === "full"));
+    const plan = qualityPlan(query, fixed, dpr);
+    let startup = plan.adaptive ? new Startup() : null;
+    const gate = own(frameGate(gl));
+    const eco = query.get("caustics") === "eco";
+    let caustics = createCaustics(
+      device,
+      ocean.L,
+      DEPTH,
+      eco || query.get("caustics") !== "rgb" && (!!startup || query.get("quality") === "low")
+    );
+    own({ dispose: () => caustics.dispose() });
+    const texture = scope.tex(1024, 1024, gl.SRGB8_ALPHA8, {
+      wrap: gl.REPEAT,
+      mip: true,
+      aniso: 16
+    });
+    const water = createWaterPass(
+      device,
+      scope,
+      fullscreen,
+      ocean,
+      ripples,
+      () => caustics,
+      texture,
+      shore,
+      vegetation,
+      mode,
+      output
+    );
+    let pipeline = createPost(
+      device,
+      fullscreen,
+      !startup && plan.glare,
+      query.get("view")
+    );
+    own({ dispose: () => pipeline.dispose() });
+    let quality = startup ? initialScale(innerWidth2, innerHeight2, dpr) : plan.scale;
+    let hdr = resizeTarget(
+      canvas,
+      void 0,
+      innerWidth2,
+      innerHeight2,
+      dpr * quality,
+      pipeline.resize
+    );
+    function resize(force = false) {
+      hdr = resizeTarget(
+        canvas,
+        force ? void 0 : hdr,
+        innerWidth2,
+        innerHeight2,
+        dpr * quality,
+        pipeline.resize
+      );
+    }
+    const adaptive = new AdaptiveQuality();
+    const wind = new WeatherMotion();
+    let waveTime = 0;
+    let rendered = 0;
+    let sampleStart = 0, intervals = 0;
+    function draw(frame) {
+      const { state, sky, fov, burst, basis, t, dt, seconds, tap, anchor } = frame;
+      innerWidth2 = frame.width;
+      innerHeight2 = frame.height;
+      if (seconds === 0) intervals = 0;
+      if (!water.ready(state.shore, state.vegetation)) return false;
+      if (startup) {
+        const next = startup.sample(seconds, quality, plan.scale);
+        if (next !== quality) {
+          if (next === plan.scale) {
+            startup = null;
+            if (!eco && query.get("caustics") !== "rgb") {
+              const full = createCaustics(device, ocean.L, DEPTH);
+              caustics.dispose();
+              caustics = full;
+            }
+            if (plan.glare) {
+              const post = createPost(
+                device,
+                fullscreen,
+                true,
+                query.get("view")
+              );
+              pipeline.dispose();
+              pipeline = post;
+            }
+          }
+          quality = next;
+          resize(!startup && plan.glare);
+        }
+      } else if (plan.adaptive) {
+        quality = adaptive.sample(seconds, quality);
+      }
+      resize();
+      profiler?.begin();
+      profiler?.pass("Ocean FFT");
+      try {
+        const weather = wind.sample(
+          state.weather,
+          t,
+          fixed ? rendered === 0 ? t : 0 : dt
+        );
+        waveTime += dt * state.speed;
+        ocean.runFFT(
+          (options.time ?? waveTime) * 0.9,
+          Math.min(1.8, state.waves * (1 + weather.gust * 0.5)),
+          weather
+        );
+        const dropCenter = [...ripples.center];
+        if (tap) shiftWindow(dropCenter, basis);
+        const project = (point) => projectDrop(
+          point[0] / innerWidth2 * 2 - 1,
+          1 - point[1] / innerHeight2 * 2,
+          basis,
+          fov,
+          hdr.w / hdr.h,
+          dropCenter,
+          ripples.size
+        );
+        const drop = tap ? project(tap) : null;
+        const from = anchor && tap ? project(anchor) : null;
+        if (anchor && tap) {
+          if (drop) drop[3] *= 0.24;
+        }
+        if (drop) drop[3] *= state.strength;
+        output.sound({
+          immersion: Math.max(0, Math.min(1, -basis.pos[1] * 6)),
+          gust: weather.gust,
+          rain: weather.rain,
+          flash: weather.flash,
+          waves: state.waves,
+          speed: state.speed,
+          drop: drop ? drop[3] / 0.07 : 0
+        });
+        const shore2 = water.resolveShore(state.shore, state.vegetation);
+        const boulders = water.supportsRocks() ? 1 - (1 - state.boulders) ** 2.4 : 0;
+        ripples.step(basis, drop, weather.rain, from, {
+          bed: beds.indexOf(state.seabed),
+          shore: shore2,
+          boulders,
+          surface: ocean.surfRT.t,
+          length: ocean.L
+        });
+        water(
+          hdr,
+          basis,
+          t,
+          { ...state, shore: shore2, boulders },
+          sky,
+          weather,
+          quality,
+          fov,
+          burst,
+          options.time ?? waveTime
+        );
+        pipeline.post(
+          t,
+          state.exposure,
+          caustics.texture,
+          glareInterval(fixed, quality, dpr),
+          state.bloom
+        );
+      } finally {
+        profiler?.finish();
+      }
+      if (profiler) {
+        const now = performance.now();
+        if (!intervals) sampleStart = now;
+        if (++intervals >= 16 || now - sampleStart >= 500 || fixed) {
+          output.stats(
+            !fixed && intervals > 1 ? (now - sampleStart) / (intervals - 1) : 0,
+            hdr.w,
+            hdr.h,
+            quality,
+            profiler.report()
+          );
+          intervals = 1;
+          sampleStart = now;
+        }
+      }
+      rendered++;
+      if (!fixed) gate.submit();
+      return true;
+    }
+    return { gl, texture, draw, available: gate.available };
+  }
+
+  // src/app/workerClient.ts
+  function startWorker(canvas, config, bed, output, signal, begin, present, recover) {
+    const code = document.getElementById("workerSource")?.textContent;
+    if (!code || typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined")
+      return;
+    const screen = document.createElement("canvas");
+    const display = screen.getContext("bitmaprenderer");
+    if (!display) return;
+    const url = URL.createObjectURL(
+      new Blob([code], { type: "text/javascript" })
+    );
+    let worker;
+    try {
+      worker = new Worker(url);
+    } catch {
+      return;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    let busy = false;
+    screen.style.pointerEvents = "none";
+    screen.dataset.renderer = "worker";
+    screen.style.visibility = "hidden";
+    canvas.after(screen);
+    signal.addEventListener(
+      "abort",
+      () => {
+        worker.terminate();
+        screen.remove();
+      },
+      { once: true }
+    );
+    output.status("Preparing Full \xB7 worker\u2026", false);
+    worker.addEventListener(
+      "error",
+      (e) => {
+        e.preventDefault();
+        recover();
+      },
+      { signal }
+    );
+    worker.addEventListener(
+      "message",
+      ({ data }) => {
+        switch (data.type) {
+          case "ready":
+            begin();
+            break;
+          case "status":
+            output.status(data.message, data.rocks);
+            break;
+          case "sound":
+            output.sound(data.data);
+            break;
+          case "stats":
+            output.stats(...data.data);
+            break;
+          case "failed":
+            console.warn(data.message);
+            recover();
+            break;
+          case "frame":
+            if (screen.width !== data.bitmap.width)
+              screen.width = data.bitmap.width;
+            if (screen.height !== data.bitmap.height)
+              screen.height = data.bitmap.height;
+            display.transferFromImageBitmap(data.bitmap);
+            screen.style.visibility = "visible";
+            present(screen);
+            busy = false;
+            break;
+        }
+      },
+      { signal }
+    );
+    worker.postMessage({ config, bed });
+    return {
+      available: () => !busy,
+      draw(frame) {
+        busy = true;
+        worker.postMessage({ frame });
+      }
+    };
+  }
+
   // src/app/application.ts
   function start(canvas, bed, query) {
     const options = readOptions(query), fixed = options.time !== null;
@@ -4141,30 +6434,33 @@ ${details}` : "");
       }
     }
     let recoveryFailed = false;
+    function resetGraphics() {
+      stop();
+      sound.dispose();
+      ui.hidePanel();
+      if (!fixed) {
+        for (const key of ["full", "lagoon"]) query.delete(key);
+        query.set("safe", "");
+        query.set("quality", "low");
+        query.set("caustics", "eco");
+        query.set("noglare", "");
+        for (const [id, value] of [
+          ["shader", "safe"],
+          ["quality", "low"],
+          ["causMode", "eco"]
+        ]) {
+          const select = document.getElementById(id);
+          select.value = value;
+          select.dispatchEvent(new Event(id === "shader" ? "change" : "input"));
+        }
+        saveDisplay();
+      }
+    }
     canvas.addEventListener(
       "webglcontextlost",
       (e) => {
         e.preventDefault();
-        stop();
-        sound.dispose();
-        ui.hidePanel();
-        if (!fixed) {
-          for (const key of ["full", "lagoon"]) query.delete(key);
-          query.set("safe", "");
-          query.set("quality", "low");
-          query.set("caustics", "eco");
-          query.set("noglare", "");
-          for (const [id, value] of [
-            ["shader", "safe"],
-            ["quality", "low"],
-            ["causMode", "eco"]
-          ]) {
-            const select = document.getElementById(id);
-            select.value = value;
-            select.dispatchEvent(new Event(id === "shader" ? "change" : "input"));
-          }
-          saveDisplay();
-        }
+        resetGraphics();
         ui.fail(
           "Graphics context lost. Waiting for recovery\u2026 Reload if this persists."
         );
@@ -4224,17 +6520,11 @@ ${details}` : "");
     function initialize() {
       const { signal: signal2, own, dispose } = lifecycle();
       try {
-        let resize2 = function(force = false) {
-          hdr = resizeTarget(
-            canvas,
-            force ? void 0 : hdr,
-            innerWidth,
-            innerHeight,
-            dpr * quality,
-            pipeline.resize
-          );
+        let begin2 = function() {
+          loading?.stage("Rendering first frame\u2026");
+          ready = true;
+          loop.schedule();
         }, pause2 = function() {
-          intervals = 0;
           loop.pause();
           input.cancel();
         }, frame2 = function(elapsed, dt) {
@@ -4245,190 +6535,78 @@ ${details}` : "");
             ui.daylight,
             input.drawing
           );
-          if (!water.ready(state.shore, state.vegetation)) return;
-          if (startup) {
-            const next = startup.sample(loop.frameSeconds, quality, plan.scale);
-            if (next !== quality) {
-              if (next === plan.scale) {
-                startup = null;
-                if (!eco && query.get("caustics") !== "rgb") {
-                  const full = createCaustics(device, ocean.L, DEPTH);
-                  caustics.dispose();
-                  caustics = full;
-                }
-                if (plan.glare) {
-                  const post = createPost(
-                    device,
-                    fullscreen,
-                    true,
-                    query.get("view")
-                  );
-                  pipeline.dispose();
-                  pipeline = post;
-                }
-              }
-              quality = next;
-              resize2(!startup && plan.glare);
-            }
-          } else if (plan.adaptive) {
-            quality = adaptive.sample(loop.frameSeconds, quality);
-          }
-          resize2();
           const t = options.time ?? elapsed;
           if (!input.dragging) advanceCamera(cam);
           const basis = cameraBasis(cam, t, fixed);
           basis.pos[0] += offset.x;
           basis.pos[2] += offset.z;
-          profiler?.begin();
-          profiler?.pass("Ocean FFT");
-          try {
-            const weather = wind.sample(
-              state.weather,
-              t,
-              fixed ? rendered === 0 ? t : 0 : dt
-            );
-            waveTime += dt * state.speed;
-            ocean.runFFT(
-              (options.time ?? waveTime) * 0.9,
-              Math.min(1.8, state.waves * (1 + weather.gust * 0.5)),
-              weather
-            );
-            const dropCenter = [...ripples.center];
-            if (tap) shiftWindow(dropCenter, basis);
-            const project = (point) => projectDrop(
-              point[0] / innerWidth * 2 - 1,
-              1 - point[1] / innerHeight * 2,
-              basis,
-              fov,
-              hdr.w / hdr.h,
-              dropCenter,
-              ripples.size
-            );
-            const drop = tap ? project(tap) : null;
-            const from = anchor && tap ? project(anchor) : null;
-            if (anchor && tap) {
-              anchor = tap;
-              if (drop) drop[3] *= 0.24;
-            }
-            if (drop) drop[3] *= state.strength;
-            sound.frame({
-              immersion: Math.max(0, Math.min(1, -basis.pos[1] * 6)),
-              gust: weather.gust,
-              rain: weather.rain,
-              flash: weather.flash,
-              waves: state.waves,
-              speed: state.speed,
-              drop: drop ? drop[3] / 0.07 : 0
-            });
-            const shore = water.resolveShore(state.shore, state.vegetation);
-            const boulders = water.supportsRocks() ? 1 - (1 - state.boulders) ** 2.4 : 0;
-            ripples.step(basis, drop, weather.rain, from, {
-              bed: beds.indexOf(state.seabed),
-              shore,
-              boulders,
-              surface: ocean.surfRT.t,
-              length: ocean.L
-            });
-            tap = void 0;
-            water(
-              hdr,
-              basis,
-              t,
-              { ...state, shore, boulders },
-              sky,
-              weather,
-              quality,
-              fov,
-              burst,
-              options.time ?? waveTime
-            );
-            pipeline.post(
-              t,
-              state.exposure,
-              caustics.texture,
-              glareInterval(fixed, quality, dpr),
-              state.bloom
-            );
-          } finally {
-            profiler?.finish();
+          const packet = {
+            state,
+            sky,
+            fov,
+            offset,
+            burst,
+            basis,
+            t,
+            dt,
+            seconds: loop.frameSeconds,
+            tap,
+            anchor,
+            width: innerWidth,
+            height: innerHeight
+          };
+          if (remote) remote.draw(packet);
+          else {
+            if (!engine.draw(packet)) return;
+            ui.capture(canvas);
           }
-          ui.capture(canvas);
-          if (profiler) {
-            const now = performance.now();
-            if (!intervals) sampleStart = now;
-            if (++intervals >= 16 || now - sampleStart >= 500 || fixed) {
-              ui.stats(
-                !fixed && intervals > 1 ? (now - sampleStart) / (intervals - 1) : 0,
-                hdr.w,
-                hdr.h,
-                quality,
-                profiler.report()
-              );
-              intervals = 1;
-              sampleStart = now;
-            }
-          }
-          if (fixed) {
-            window.__frames = ++rendered;
-            return;
-          }
-          rendered++;
-          gate.submit();
+          if (anchor && tap) anchor = tap;
+          tap = void 0;
+          if (fixed) window.__frames = ++rendered;
+          else rendered++;
         };
-        var resize = resize2, pause = pause2, frame = frame2;
-        const device = createDevice(canvas, fixed, query.has("debug")), { gl } = device;
-        const { profiler } = device;
-        if (profiler) own(profiler);
-        const scope = own(resourceScope(device));
-        const fullscreen = fullscreenTriangle(gl, scope);
-        const ocean = own(createOcean(device, fullscreen));
+        var begin = begin2, pause = pause2, frame = frame2;
         const mode = document.getElementById("shader").value;
-        const ripples = own(createRipples(device, fullscreen, mode === "full"));
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const plan = qualityPlan(query, fixed, dpr);
-        let startup = plan.adaptive ? new Startup() : null;
-        const gate = own(frameGate(gl));
-        const eco = query.get("caustics") === "eco";
-        let caustics = createCaustics(
-          device,
-          ocean.L,
-          DEPTH,
-          eco || query.get("caustics") !== "rgb" && (!!startup || query.get("quality") === "low")
-        );
-        own({ dispose: () => caustics.dispose() });
-        const texture = scope.tex(1024, 1024, gl.SRGB8_ALPHA8, {
-          wrap: gl.REPEAT,
-          mip: true,
-          aniso: 16
-        });
-        const water = createWaterPass(
-          device,
-          scope,
-          fullscreen,
-          ocean,
-          ripples,
-          () => caustics,
-          texture,
-          ui.state.shore,
-          ui.state.vegetation,
-          mode
-        );
-        let pipeline = createPost(
-          device,
-          fullscreen,
-          !startup && plan.glare,
-          query.get("view")
-        );
-        own({ dispose: () => pipeline.dispose() });
-        let quality = startup ? initialScale(innerWidth, innerHeight, dpr) : plan.scale;
-        let hdr = resizeTarget(
+        const config = {
+          mode,
+          dpr,
+          query: query.toString(),
+          width: innerWidth,
+          height: innerHeight,
+          shore: ui.state.shore,
+          vegetation: ui.state.vegetation
+        };
+        const output = {
+          status(message, rocks) {
+            document.getElementById("activeShader").textContent = message;
+            document.getElementById("boulders").disabled = !rocks;
+          },
+          optics: Array.from(
+            document.querySelectorAll("#optics input")
+          ),
+          stats: ui.stats,
+          sound: sound.frame
+        };
+        let ready = false, rendered = 0;
+        const remote = !fixed && mode === "full" && !query.has("main") ? startWorker(
           canvas,
-          void 0,
-          innerWidth,
-          innerHeight,
-          dpr * quality,
-          pipeline.resize
-        );
+          config,
+          bed,
+          output,
+          signal2,
+          begin2,
+          (screen) => {
+            ui.capture(screen);
+            loading?.finish();
+          },
+          () => {
+            resetGraphics();
+            restart();
+            document.getElementById("notice").textContent = "Worker unavailable \xB7 switched to Safe";
+          }
+        ) : void 0;
+        const engine = remote ? void 0 : createEngine(canvas, config, output, { own, dispose, signal: signal2 });
         let anchor;
         let tap = query.get("tap")?.split(",").map(Number);
         const input = own(
@@ -4444,25 +6622,20 @@ ${details}` : "");
             () => ui.state.draw
           )
         );
-        const adaptive = new AdaptiveQuality();
-        let ready = false;
-        const wind = new WeatherMotion();
-        let waveTime = 0;
-        let rendered = 0;
         if (fixed) window.__frames = 0;
         const loop = new RenderLoop(
           window,
-          () => ready && !signal2.aborted && !document.hidden && !gl.isContextLost() && (!fixed || rendered < options.frames),
+          () => ready && !signal2.aborted && !document.hidden && !engine?.gl.isContextLost() && (!fixed || rendered < options.frames),
           frame2,
           () => {
+            if (remote) return remote.available();
             if (fixed) return true;
-            if (!gate.available()) return false;
+            if (!engine.available()) return false;
             if (rendered === 1) loading?.finish();
             return true;
           }
         );
         own({ dispose: () => loop.pause() });
-        let sampleStart = 0, intervals = 0;
         document.addEventListener(
           "visibilitychange",
           () => {
@@ -4472,18 +6645,8 @@ ${details}` : "");
           { signal: signal2 }
         );
         loading?.stage("Loading seabed textures\u2026");
-        loadBed(
-          gl,
-          texture,
-          bed,
-          signal2,
-          () => {
-            loading?.stage("Rendering first frame\u2026");
-            ready = true;
-            loop.schedule();
-          },
-          ui.fail
-        );
+        if (engine)
+          loadBed(engine.gl, engine.texture, bed, signal2, begin2, ui.fail);
         ui.showPanel();
         return {
           dispose,
