@@ -22,25 +22,25 @@ Open **Scene** and choose Lagoon, Dawn or Swell, or adjust individual controls. 
 
 Water, light and sky settings are saved locally where available. Export/import them via JSON under Display. Older files without sky settings still work. Reset scene restores the sliders, not display preferences. Fixed-time captures bypass local storage.
 
- Rendering pauses in hidden tabs. After WebGL context restoration the renderer rebuilds GPU resources without navigating. Camera angles and scene controls persist; simulation time and ripples restart.
+Rendering pauses in hidden tabs. After WebGL context restoration the renderer rebuilds GPU resources without navigating. Camera angles and scene controls persist; simulation time and ripples restart.
 
 Needs WebGL2 with float render targets (`EXT_color_buffer_float`). Resolution adapts to keep the frame rate up.
 
-| URL option | Effect |
-| --- | --- |
-| `?hour=0&clouds=20&pitch=0` | Moonlight. Decimal hours in [0,24), cloud cover 0–100 percent. |
-| `?hour=17.5&clouds=52&yaw=1.14&pitch=0` | Sunset with moving clouds |
-| `?debug` | Frame timing, resolution, live texture storage estimate and GPU pass timings |
-| `?quality=low` | 50% render scale, 128² single-pass caustics grid, 512² caustics texture, no diffraction glare |
-| `?quality=medium` / `high` / `ultra` | Lock render scale to 72% / 90% / 100% respectively |
-| `?quality=custom&scale=0.8` | Lock render scale to a value from 0.42 to 1; combine with `&noglare` if desired |
-| `?noglare` | Disable lens-diffraction glare |
-| `?view=nopost` | Preview without post effects |
-| `?view=glare` | Isolate diffraction glare on supported devices |
-| `?t=5` | Freeze time at 5 s (screenshots) |
-| `?t=5&frames=8` | Render 8 frames before stopping (positive integer, default 4) |
-| `?yaw=0.5&pitch=-0.4` | Initial camera direction, radians |
-| `?view=caus` | Show the raw caustics texture |
+| URL option                              | Effect                                                                                        |
+| --------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `?hour=0&clouds=20&pitch=0`             | Moonlight. Decimal hours in [0,24), cloud cover 0–100 percent.                                |
+| `?hour=17.5&clouds=52&yaw=1.14&pitch=0` | Sunset with moving clouds                                                                     |
+| `?debug`                                | Frame timing, resolution, live texture storage estimate and GPU pass timings                  |
+| `?quality=low`                          | 50% render scale, 128² single-pass caustics grid, 512² caustics texture, no diffraction glare |
+| `?quality=medium` / `high` / `ultra`    | Lock render scale to 72% / 90% / 100% respectively                                            |
+| `?quality=custom&scale=0.8`             | Lock render scale to a value from 0.42 to 1; combine with `&noglare` if desired               |
+| `?noglare`                              | Disable lens-diffraction glare                                                                |
+| `?view=nopost`                          | Preview without post effects                                                                  |
+| `?view=glare`                           | Isolate diffraction glare on supported devices                                                |
+| `?t=5`                                  | Freeze time at 5 s (screenshots)                                                              |
+| `?t=5&frames=8`                         | Render 8 frames before stopping (positive integer, default 4)                                 |
+| `?yaw=0.5&pitch=-0.4`                   | Initial camera direction, radians                                                             |
+| `?view=caus`                            | Show the raw caustics texture                                                                 |
 
 ## Profiling
 
@@ -52,24 +52,24 @@ Use `?debug&quality=low` for a lower-cost preview. Without a quality override th
 
 `index.html` is generated. Edit the source files below and rebuild instead of editing the bundle. The application starts in `src/main.ts`; `src/app/` owns initialization, resource lifetime, resizing and the water pass.
 
-| Section | What to tweak |
-| --- | --- |
-| Ocean spectrum (FFT), `src/simulation/` | `L` patch size, `DEPTH` in `src/app/renderer.ts`, `TARGET_SLOPE` wave steepness |
-| Interactive ripples, `src/simulation/` | `RN`, `RSIZE` simulation grid |
-| Caustics, `src/lighting/` | `G` ray grid, `C` caustics resolution, `IORS` per-channel refraction |
-| Main water shader, `src/shaders/water/` | Fresnel, absorption, seabed shading (GLSL) |
-| Post / Lens diffraction glare, `src/postprocessing/` and `src/shaders/post/` | Bloom, glare, tone curve, grain |
-| Camera & input | `elevation`, `azimuth` sun position, vertical FOV via Scene → Camera |
-| Loop | Frame loop, adaptive quality |
+| Section                                                                      | What to tweak                                                                   |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Ocean spectrum (FFT), `src/simulation/`                                      | `L` patch size, `DEPTH` in `src/app/renderer.ts`, `TARGET_SLOPE` wave steepness |
+| Interactive ripples, `src/simulation/`                                       | `RN`, `RSIZE` simulation grid                                                   |
+| Caustics, `src/lighting/`                                                    | `G` ray grid, `C` caustics resolution, `IORS` per-channel refraction            |
+| Main water shader, `src/shaders/water/`                                      | Fresnel, absorption, seabed shading (GLSL)                                      |
+| Post / Lens diffraction glare, `src/postprocessing/` and `src/shaders/post/` | Bloom, glare, tone curve, grain                                                 |
+| Camera & input                                                               | `elevation`, `azimuth` sun position, vertical FOV via Scene → Camera            |
+| Loop                                                                         | Frame loop, adaptive quality                                                    |
 
 The build embeds `src/assets/bed.jpg` as a data URL. To regenerate it, run `python tools/make_pebbles.py` (numpy, scipy, pillow), copy `pebbles.jpg` to `src/assets/bed.jpg`, then rebuild.
 
 ## References
 
-- Jerry Tessendorf, *Simulating Ocean Water*: FFT waves
-- Evan Wallace, *WebGL Water*: refracted-grid caustics
-- Inigo Quilez, *Texture repetition*: seabed tiling
-- Marc Olano & Dan Baker, *LEAN Mapping*: distant highlights
+- Jerry Tessendorf, _Simulating Ocean Water_: FFT waves
+- Evan Wallace, _WebGL Water_: refracted-grid caustics
+- Inigo Quilez, _Texture repetition_: seabed tiling
+- Marc Olano & Dan Baker, _LEAN Mapping_: distant highlights
 
 ## Credits
 
@@ -198,6 +198,6 @@ Each case uses a fresh page, initial time 5 s, main thread, 480×270 viewport, L
 
 ### Experimental hybrid granite (opt-in only)
 
-The GPU regression compares the diagnostic mask and RGB output at two camera pitches (180 × 135). The masked region covers about 13.1% and 13.9% of pixels in those particular captures; RGB mean absolute error is 0.106 and 0.085 of 255, with P95 at 1/255. These are small fixed test scenes, not a general accuracy guarantee. Three one-off SwiftShader bench runs put Hybrid total at 455–490 ms and analytic Full at 368–447 ms, with large run-to-run drift. Hybrid adds a 23–27 ms Geometry pass and is not currently a performance win; the default Full path is unchanged.
+The GPU regression compares the diagnostic mask and RGB output at two camera pitches (180 × 135). At half-resolution geometry and a two-step screen-depth search, the mask highlights 6.1% and 7.0% of pixels in those captures; RGB mean absolute error is 0.079 and 0.071 of 255, with P95 at 0/255 (at least 95% of pixels are identical). These are small fixed scenes, not a general accuracy guarantee. Two SwiftShader runs measured Hybrid totals of 410–427 ms versus analytic Full at 349–354 ms; the Geometry pass itself is 6.0–6.3 ms. The sample is noisy, but the whole-frame path is still slower. Half-resolution geometry is an opt-in tradeoff, not a default quality change.
 
 Compare `?full&quality=low&bed=sand&boulders=95&pitch=-0.7` with the same URL plus `&hybrid` or `&hybrid=mask` (green highlights accepted material samples, affected by lighting and bloom). Add `&t=5&frames=1` for reproducible main-thread captures. Remove `hybrid` and reload to disable. `npm run bench -- rocks hybrid` measures both paths. The depth buffer proposes an object ID; one exact analytic ellipsoid test validates that candidate. Any ambiguous or off-screen case uses the original full analytic search. It remains opt-in and has not demonstrated a whole-frame speedup. Only above-water cameras viewing submerged rocks use the experimental material. Safe and Lagoon do not allocate the mesh pass.

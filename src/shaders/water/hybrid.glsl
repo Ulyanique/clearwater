@@ -6,7 +6,7 @@ uniform bool uMeshReady,uMeshMask;
 bool meshCandidate(vec3 origin,vec3 ray,float limit,out int stone,out float distanceM,out vec3 base,out vec3 normal){
   if(!uMeshReady||limit<=0.)return false;
   float t=limit*.5;
-  for(int i=0;i<8;i++){
+  for(int i=0;i<2;i++){
     vec3 v=origin+ray*t-uCam;float z=dot(v,uF);if(z<=.02)return false;
     vec2 uv=.5+.5*vec2(dot(v,uR)/uAspect,dot(v,uU))/(z*uTanF);
     if(any(lessThanEqual(uv,vec2(0.)))||any(greaterThanEqual(uv,vec2(1.))))return false;
@@ -19,7 +19,7 @@ bool meshCandidate(vec3 origin,vec3 ray,float limit,out int stone,out float dist
       stone=id;distanceM=exact;base=material.rgb;normal=normalize(nd.xyz);return true;
     }
     if(t>=limit)return false;
-    t=min(limit,t+clamp(delta,.01,limit*.125+.01));
+    t=min(limit,t+clamp(delta,.01,limit*.5+.01));
     if(nd.a<=0.||delta<0.)t=limit;
   }
   return false;

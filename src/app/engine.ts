@@ -206,7 +206,15 @@ export function createEngine(
         profiler?.pass("Geometry");
         try {
           geometry ??= own(geometryPass(device, "auto"));
-          mesh = geometry.render(hdr.w, hdr.h, basis, fov, state.boulders);
+          // The screen-space candidate is a hint, not a final depth source;
+          // half resolution reduces opt-in cost and rejected edges fall back.
+          mesh = geometry.render(
+            Math.max(1, Math.ceil(hdr.w * 0.5)),
+            Math.max(1, Math.ceil(hdr.h * 0.5)),
+            basis,
+            fov,
+            state.boulders,
+          );
         } catch (error) {
           if (gl.isContextLost()) throw error;
           failed = true;
