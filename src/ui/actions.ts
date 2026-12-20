@@ -1,9 +1,11 @@
+import { configuration } from "./configuration";
 import type { bindPanel } from "./scenePanel";
 export function bindActions(
   controls: ReturnType<typeof bindPanel>,
   signal: AbortSignal,
 ) {
   const get = (id: string) => document.getElementById(id)!;
+  const config = configuration(controls, signal);
   const notice = get("notice");
   function download(href: string, name: string) {
     const link = document.createElement("a");
@@ -16,7 +18,7 @@ export function bindActions(
     () =>
       download(
         "data:application/json;charset=utf-8," +
-          encodeURIComponent(controls.serialize()),
+          encodeURIComponent(config.serialize()),
         "clearwater.json",
       ),
     { signal },
@@ -32,8 +34,7 @@ export function bindActions(
         if (entry.size > 8192) throw Error();
         const text = await entry.text();
         if (signal.aborted) return;
-        controls.restore(text);
-        notice.textContent = "Scene imported";
+        notice.textContent = config.restore(text);
       } catch {
         notice.textContent = "Invalid scene file";
       } finally {

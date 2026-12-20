@@ -38,8 +38,23 @@ export function createCaustics(
     gl.bindVertexArray(null);
     const pCaus = prog(...shaders.caustics);
 
-    function render(sun: Vec3, surface: WebGLTexture) {
+    // Unversioned callers may update their texture in place. Never reuse it.
+    let previous: WebGLTexture | undefined, version: number | undefined;
+    let sx = 0,
+      sy = 0,
+      sz = 0;
+    function render(sun: Vec3, surface: WebGLTexture, revision?: number) {
       const causShift = refractionShift(sun, depth);
+      if (
+        revision !== undefined &&
+        revision === version &&
+        surface === previous &&
+        sun[0] === sx &&
+        sun[1] === sy &&
+        sun[2] === sz
+      )
+        return causShift;
+      previous = undefined;
       target(causRT);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -58,7 +73,13 @@ export function createCaustics(
         for (const c of channels) {
           gl.colorMask(low || c === 0, low || c === 1, low || c === 2, false);
           gl.uniform1f(pCaus.u.uIor, IORS[c]);
-          gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0, 4);
+          gl.drawElementsInstanced(
+            gl.TRIANGLE_STRIP,
+            count,
+            gl.UNSIGNED_INT,
+            0,
+            4,
+          );
         }
       } finally {
         gl.colorMask(true, true, true, true);
@@ -67,6 +88,9 @@ export function createCaustics(
       }
       gl.bindTexture(gl.TEXTURE_2D, causRT.t);
       gl.generateMipmap(gl.TEXTURE_2D);
+      previous = surface;
+      version = revision;
+      [sx, sy, sz] = sun;
       return causShift;
     }
     return { texture: causRT.t, render, dispose };

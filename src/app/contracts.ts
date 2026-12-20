@@ -58,5 +58,6 @@ export type Output = {
     height: number,
     quality: number,
     details?: string,
+    resources?: import("../performance/resources").ResourceReport,
   ) => void;
 };

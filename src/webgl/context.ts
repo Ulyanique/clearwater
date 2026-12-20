@@ -1,3 +1,4 @@
+import { trackResources } from "../performance/resources";
 import { createProfiler, textureBytes } from "../performance/profiler";
 import { createProgram } from "./program";
 interface TextureOptions {
@@ -20,7 +21,8 @@ export function createDevice(
     preserveDrawingBuffer,
   });
   if (!context) throw Error("WebGL2 is not available in this browser.");
-  const gl = context;
+  const tracker = debug ? trackResources(context) : undefined;
+  const gl = tracker?.gl ?? context;
   const extF32 = gl.getExtension("EXT_color_buffer_float");
   const extF16 = gl.getExtension("EXT_color_buffer_half_float");
   const extAniso = gl.getExtension("EXT_texture_filter_anisotropic");
@@ -43,37 +45,43 @@ export function createDevice(
   ) {
     const t = gl.createTexture();
     if (!t) throw Error("Cannot allocate texture");
-    gl.bindTexture(gl.TEXTURE_2D, t);
-    const levels = mip ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1;
-    gl.texStorage2D(gl.TEXTURE_2D, levels, fmt, w, h);
-    gl.texParameteri(
-      gl.TEXTURE_2D,
-      gl.TEXTURE_MIN_FILTER,
-      mip ? gl.LINEAR_MIPMAP_LINEAR : filter,
-    );
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
-    if (aniso && extAniso)
-      gl.texParameterf(
+    try {
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      const levels = mip ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1;
+      gl.texStorage2D(gl.TEXTURE_2D, levels, fmt, w, h);
+      gl.texParameteri(
         gl.TEXTURE_2D,
-        extAniso.TEXTURE_MAX_ANISOTROPY_EXT,
-        Math.min(
-          aniso,
-          gl.getParameter(extAniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT),
-        ),
+        gl.TEXTURE_MIN_FILTER,
+        mip ? gl.LINEAR_MIPMAP_LINEAR : filter,
       );
-    if (profiler)
-      profiler.textures.set(
-        t,
-        textureBytes(
-          w,
-          h,
-          levels,
-          fmt === gl.RGBA32F ? 16 : fmt === gl.RGBA16F ? 8 : 4,
-        ),
-      );
-    return t;
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+      if (aniso && extAniso)
+        gl.texParameterf(
+          gl.TEXTURE_2D,
+          extAniso.TEXTURE_MAX_ANISOTROPY_EXT,
+          Math.min(
+            aniso,
+            gl.getParameter(extAniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT),
+          ),
+        );
+      if (profiler)
+        profiler.textures.set(
+          t,
+          textureBytes(
+            w,
+            h,
+            levels,
+            fmt === gl.RGBA32F ? 16 : fmt === gl.RGBA16F ? 8 : 4,
+          ),
+        );
+      tracker?.storage(t, profiler!.textures.get(t)!);
+      return t;
+    } catch (error) {
+      freeTexture(t);
+      throw error;
+    }
   }
   function freeTexture(t: WebGLTexture) {
     profiler?.textures.delete(t);
@@ -117,6 +125,7 @@ export function createDevice(
   }
 
   return {
+    tracker,
     profiler,
     freeTexture,
     gl,

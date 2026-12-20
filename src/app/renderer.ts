@@ -25,6 +25,7 @@ export function createWaterPass(
   initialVegetation: number,
   mode: string,
   output: Pick<Output, "status" | "optics">,
+  hybrid = false,
 ) {
   const { gl, bindT, target } = device;
   const { surfRT, L } = ocean;
@@ -35,6 +36,7 @@ export function createWaterPass(
     initialShore,
     initialVegetation,
     output.status,
+    hybrid,
   );
   const { ready, resolveShore, supportsRocks, program } = programs;
   const plants = plantAtlas(gl, scope);
@@ -66,6 +68,8 @@ export function createWaterPass(
     fov: number,
     burst: number,
     waveClock: number,
+    mesh?: { color: { t: WebGLTexture }; normalDistance: WebGLTexture },
+    mask = false,
   ) {
     const pMain = program(shore, vegetation);
     const bare = !programs.hasPlants(pMain);
@@ -73,7 +77,7 @@ export function createWaterPass(
     const { w: W, h: H } = hdrRT;
     device.profiler?.pass("Caustics");
     const caustics = getCaustics();
-    const causShift = caustics.render(SUNV, surfRT.t);
+    const causShift = caustics.render(SUNV, surfRT.t, ocean.revision);
 
     device.profiler?.pass("Water");
     target(hdrRT);
@@ -86,6 +90,14 @@ export function createWaterPass(
     bindT(3, ripples.texture);
     bindT(4, ripples.field);
     const u = pMain.u;
+    if (hybrid && supportsRocks()) {
+      bindT(6, mesh?.color.t ?? pebTex);
+      bindT(7, mesh?.normalDistance ?? pebTex);
+      gl.uniform1i(u.uRockBase, 6);
+      gl.uniform1i(u.uRockDepth, 7);
+      gl.uniform1i(u.uMeshReady, Number(!!mesh));
+      gl.uniform1i(u.uMeshMask, Number(mask));
+    }
     if (programs.isLagoon())
       for (const input of optics) gl.uniform1f(u[input.name], input.value);
     gl.uniform1i(u.uField, 4);

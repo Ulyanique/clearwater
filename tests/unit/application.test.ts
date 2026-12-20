@@ -155,7 +155,7 @@ it("locks low resolution and skips diffraction kernels even with float support",
   tick(1);
   expect(canvas.width).toBe(innerWidth / 2);
   expect(gl.drawElementsInstanced).toHaveBeenCalledOnce();
-  expect(gl.drawElementsInstanced.mock.calls[0][1]).toBe(128 * 128 * 6);
+  expect(gl.drawElementsInstanced.mock.calls[0][1]).toBe(128 * 259 - 1);
   expect(gl.colorMask).toHaveBeenCalledWith(true, true, true, false);
   expect(gl.texSubImage2D).toHaveBeenCalledTimes(2);
   app.dispose();
@@ -287,7 +287,7 @@ it.each(["", "noglare"])(
     expect(canvas.width).toBeLessThan(w);
     for (let i = 1; i <= 130; i++) tick(1032 + i * 10);
     expect(canvas.width).toBeGreaterThan(w);
-    expect(gl.drawElementsInstanced.mock.calls.at(-1)![1]).toBe(256 * 256 * 6);
+    expect(gl.drawElementsInstanced.mock.calls.at(-1)![1]).toBe(256 * 515 - 1);
     app.dispose();
     expect(gl.deleteSync.mock.calls.length).toBe(
       gl.fenceSync.mock.calls.length,
@@ -517,7 +517,7 @@ it.each([true, false])(
     );
   },
 );
-it.each(["failed", "error"])(
+it.each(["failed", "error", "messageerror", "transfer"])(
   "bounds worker requests and restores Safe on worker %s",
   (kind) => {
     document.body.insertAdjacentHTML(
@@ -551,7 +551,11 @@ it.each(["failed", "error"])(
     } as ImageBitmapRenderingContext);
     const { context } = mock();
     canvas.getContext = context;
-    const app = start(canvas, "bed", new URLSearchParams("full&quality=low"));
+    const app = start(
+      canvas,
+      "bed",
+      new URLSearchParams("full&quality=low&debug"),
+    );
     const reply = (type: string, payload = {}) =>
       worker.dispatchEvent(
         new MessageEvent("message", { data: { type, ...payload } }),
@@ -563,7 +567,7 @@ it.each(["failed", "error"])(
     tick(10);
     tick(20);
     expect(worker.postMessage).toHaveBeenCalledTimes(2);
-    reply("stats", { data: [16, 200, 150, 0.5, ""] });
+    reply("stats", { data: [16, 200, 150, 0.5] });
     reply("sound", { data: {} });
     reply("frame", { bitmap: { width: 200, height: 150 } });
     tick(30);
@@ -571,7 +575,14 @@ it.each(["failed", "error"])(
     reply("frame", { bitmap: { width: 200, height: 150 } });
     expect(transferFromImageBitmap).toHaveBeenCalledTimes(2);
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    if (kind === "error") worker.dispatchEvent(new Event("error"));
+    if (kind === "transfer") {
+      const close = vi.fn();
+      transferFromImageBitmap.mockImplementationOnce(() => {
+        throw Error("lost");
+      });
+      reply("frame", { bitmap: { width: 200, height: 150, close } });
+      expect(close).toHaveBeenCalledOnce();
+    } else if (kind !== "failed") worker.dispatchEvent(new Event(kind));
     else reply("failed", { message: "lost" });
     expect(worker.terminate).toHaveBeenCalledOnce();
     expect(document.querySelector("[data-renderer]")).toBeNull();
@@ -606,3 +617,65 @@ it("changes the live cap without rebuilding and keeps Auto detail at 30 fps", ()
   expect(query.has("fps")).toBe(false);
   app.dispose();
 });
+it("balances actual GL handles across 20 Full/Lagoon/Safe cycles", () => {
+  const { context, gl } = mock();
+  canvas.getContext = context;
+  const app = start(
+    canvas,
+    "bed",
+    new URLSearchParams("full&main&quality=low&debug"),
+  );
+  const shader = document.querySelector<HTMLSelectElement>("#shader")!;
+  let time = 0;
+  for (let i = 0; i < 20; i++)
+    for (const mode of ["lagoon", "safe", "full"]) {
+      shader.value = mode;
+      document.getElementById("apply")!.click();
+      image.dispatchEvent(new Event("load"));
+      tick((time += 17));
+      expect(document.getElementById("err")!.textContent).toBe("");
+    }
+  app.dispose();
+  expect(gl.fenceSync.mock.calls.length).toBeGreaterThanOrEqual(60);
+  for (const [create, remove] of [
+    [gl.createBuffer, gl.deleteBuffer],
+    [gl.createVertexArray, gl.deleteVertexArray],
+    [gl.createFramebuffer, gl.deleteFramebuffer],
+    [gl.createTexture, gl.deleteTexture],
+    [gl.createProgram, gl.deleteProgram],
+    [gl.createShader, gl.deleteShader],
+    [gl.fenceSync, gl.deleteSync],
+  ] as const) {
+    const handles = new Set<unknown>(create.mock.results.map((r) => r.value));
+    for (const call of remove.mock.calls)
+      expect(handles.delete((call as unknown[])[0])).toBe(true);
+    expect(handles.size).toBe(0);
+  }
+});
+it.each([false, true])(
+  "allocates hybrid once and survives mesh allocation failure: %s",
+  (fail) => {
+    const { gl, context } = mock();
+    canvas.getContext = context;
+    const app = start(
+      canvas,
+      "bed",
+      new URLSearchParams("full&hybrid&quality=low&boulders=95"),
+    );
+    image.dispatchEvent(new Event("load"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    if (fail)
+      gl.drawBuffers.mockImplementationOnce(() => {
+        throw Error("target");
+      });
+    tick(0);
+    tick(17);
+    expect(gl.drawBuffers).toHaveBeenCalledOnce();
+    expect(gl.drawElements.mock.calls.length > 0).toBe(!fail);
+    expect(warn.mock.calls.length).toBe(Number(fail));
+    app.dispose();
+    expect(gl.deleteTexture.mock.calls.length).toBe(
+      gl.createTexture.mock.calls.length,
+    );
+  },
+);

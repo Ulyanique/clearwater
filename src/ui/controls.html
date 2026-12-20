@@ -445,11 +445,39 @@
       <label class="switch"
         >Performance monitor<input id="monitor" type="checkbox"
       /></label>
+      <button
+        id="copyPerformance"
+        type="button"
+        disabled
+        title="Enable Performance monitor and apply, then wait for frames"
+      >
+        Copy performance JSON
+      </button>
+      <textarea
+        id="performanceText"
+        aria-label="Performance JSON"
+        hidden
+        readonly
+        rows="6"
+      ></textarea>
       <button id="apply" type="button">Apply display settings</button>
       <div class="pair">
         <button type="button" id="save">Export JSON</button
         ><button type="button" id="load">Import JSON</button>
       </div>
+      <div class="pair">
+        <button type="button" id="copyJson">Copy JSON</button
+        ><button type="button" id="pasteJson">Edit / Load JSON</button>
+      </div>
+      <textarea
+        hidden
+        id="jsonText"
+        aria-label="Configuration JSON"
+        rows="8"
+        maxlength="8192"
+        spellcheck="false"
+        placeholder="Paste JSON, then press Edit / Load JSON again"
+      ></textarea>
       <input id="file" type="file" accept=".json,application/json" hidden />
     </section>
     <div class="actions">

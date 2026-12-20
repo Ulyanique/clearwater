@@ -12,7 +12,9 @@
     "build": "node tools/inline.mjs",
     "pretest": "node tools/inline.mjs --check",
     "dev": "node tools/dev.mjs",
-    "test:build": "node --test tools/build.test.mjs"
+    "test:build": "node --test tools/build.test.mjs",
+    "bench": "node tools/benchmark.mjs",
+    "bench:geometry": "node tools/geometry-bench.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.1",

@@ -1,3 +1,4 @@
+import { diagnostics } from "../ui/diagnostics";
 import { fpsLimit } from "../performance/pacing";
 import { loadingScreen } from "../ui/loading";
 import { bindCinema } from "../ui/cinema";
@@ -187,6 +188,7 @@ export function start(
         shore: ui.state.shore,
         vegetation: ui.state.vegetation,
       };
+      let monitor: ReturnType<typeof diagnostics> | undefined;
       const output: Output = {
         status(message, rocks) {
           document.getElementById("activeShader")!.textContent = message;
@@ -194,9 +196,10 @@ export function start(
             !rocks;
         },
         optics: ui.optics,
-        stats(ms, w, h, q, details) {
+        stats(ms, w, h, q, details, resources) {
           const thread = remote ? "Worker" : "Main";
           const cap = limit && !fixed ? limit + " FPS" : "uncapped";
+          monitor?.stats(details ?? "", resources);
           ui.stats(ms, w, h, q, `WebGL2 · ${thread} · ${cap}\n${details}`);
         },
         sound: sound.frame,
@@ -218,6 +221,7 @@ export function start(
               signal,
               begin,
               (screen) => {
+                monitor?.present(screen);
                 ui.capture(screen);
                 loading?.finish();
               },
@@ -229,6 +233,8 @@ export function start(
               },
             )
           : undefined;
+      if (!fixed && query.has("debug"))
+        monitor = diagnostics(signal, remote ? "Worker" : "Main", () => limit);
       const engine = remote
         ? undefined
         : createEngine(canvas, config, output, { own, dispose, signal });
@@ -310,6 +316,7 @@ export function start(
         if (remote) remote.draw(packet);
         else {
           if (!engine!.draw(packet)) return;
+          monitor?.present(canvas);
           ui.capture(canvas);
         }
         if (anchor && tap) anchor = tap;

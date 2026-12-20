@@ -43,7 +43,7 @@ test("clean builds reproduce the committed output, including after an invalid ed
     writeFileSync("src/workerEntry.ts", worker + '\nimport "./ui/actions";');
     assert.throws(
       () => build(),
-      /Worker dependency on main thread: src\/ui\/actions/,
+      /Worker dependency on main thread: src\/ui\/(?:configuration|actions)/,
     );
   } finally {
     process.chdir(root);

@@ -53,6 +53,25 @@ export function bindCinema(
   query = new URLSearchParams(),
 ) {
   const travel = bindTravel(signal);
+  panel.addEventListener(
+    "readpose",
+    (event) =>
+      Object.assign((event as CustomEvent).detail, travel.position, {
+        yaw: cam.yaw,
+        pitch: cam.pitch,
+      }),
+    { signal },
+  );
+  panel.addEventListener(
+    "writepose",
+    (event) => {
+      const { x, z, yaw, pitch } = (event as CustomEvent).detail;
+      travel.setPosition(x, z);
+      cam.yaw = yaw;
+      cam.pitch = pitch;
+    },
+    { signal },
+  );
   const field = (id: string) =>
     panel.querySelector<HTMLInputElement>("#" + id)!;
   const fov = field("fov"),

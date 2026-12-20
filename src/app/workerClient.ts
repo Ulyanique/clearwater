@@ -51,6 +51,7 @@ export function startWorker(
     },
     { once: true },
   );
+  worker.addEventListener("messageerror", recover, { signal });
   output.status("Preparing Full · worker…", false);
   worker.addEventListener(
     "error",
@@ -85,10 +86,16 @@ export function startWorker(
             screen.width = data.bitmap.width;
           if (screen.height !== data.bitmap.height)
             screen.height = data.bitmap.height;
-          display.transferFromImageBitmap(data.bitmap);
+          try {
+            display.transferFromImageBitmap(data.bitmap);
+          } catch {
+            data.bitmap.close();
+            recover();
+            return;
+          }
           screen.style.visibility = "visible";
-          present(screen);
           busy = false;
+          present(screen);
           break;
       }
     },

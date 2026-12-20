@@ -3,7 +3,7 @@ import coast from "./common/coast.glsl?raw";
 import beach from "./water/beach.glsl?raw";
 import noise from "./common/noise.glsl?raw";
 import bathymetry from "./common/bathymetry.glsl?raw";
-import shoal from "./common/shoal.glsl?raw";
+import { shoalSource as shoal } from "./shoal";
 import dive from "./water/dive.glsl?raw";
 import grass from "./water/grass.glsl?raw";
 import boulders from "./water/boulders.glsl?raw";
@@ -13,10 +13,19 @@ import header from "./common/header.glsl?raw";
 import surface from "./water/surface.glsl?raw";
 import leaves from "./water/leaves.glsl?raw";
 import weather from "./water/weather.glsl?raw";
+import fbm from "./common/fbm.glsl?raw";
+import granite from "./geometry/granite.glsl?raw";
 import atmosphere from "./water/atmosphere.glsl?raw";
 import sampling from "./water/sampling.glsl?raw";
 import seabed from "./water/seabed.glsl?raw";
 import fresnel from "./water/fresnel.glsl?raw";
+import interfaceHit from "./water/interfaceHit.glsl?raw";
+import surfaceOptics from "./water/surfaceOptics.glsl?raw";
+import bottomHit from "./water/bottomHit.glsl?raw";
+import hybrid from "./water/hybrid.glsl?raw";
+import bottomLight from "./water/bottomLight.glsl?raw";
+import waterColumn from "./water/waterColumn.glsl?raw";
+import aboveView from "./water/aboveView.glsl?raw";
 import water from "./water/water.frag?raw";
 import bright from "./post/bright.frag?raw";
 import streak from "./post/streak.frag?raw";
@@ -31,6 +40,7 @@ import glareOut from "./post/glareOut.frag?raw";
 import spectrum from "./ocean/spectrum.frag?raw";
 import fft from "./ocean/fft.frag?raw";
 import resolve from "./ocean/resolve.frag?raw";
+import stoneDepth from "./ripples/stoneDepth.glsl?raw";
 import ripple from "./ripples/ripple.frag?raw";
 import rippleNormals from "./ripples/rippleNormals.frag?raw";
 import causticsVertex from "./caustics/caustics.vert?raw";
@@ -45,6 +55,7 @@ const waterSource =
   noise +
   weather +
   leaves +
+  fbm +
   atmosphere +
   sampling +
   coast +
@@ -56,8 +67,16 @@ const waterSource =
   fresnel +
   underwater +
   grass +
+  granite +
   boulders +
   dive +
+  interfaceHit +
+  surfaceOptics +
+  hybrid +
+  bottomHit +
+  bottomLight +
+  waterColumn +
+  aboveView +
   water;
 export const shaders = {
   water: pass("#define OPEN_WATER\n" + waterSource, "water"),
@@ -75,7 +94,10 @@ export const shaders = {
   spectrum: pass(grid + spectrum, "spectrum"),
   fft: pass(grid + fft, "fft"),
   resolve: pass(resolve, "resolve"),
-  ripple: pass(noise + coast + bathymetry + shoal + ripple, "ripple"),
+  ripple: pass(
+    noise + coast + bathymetry + shoal + stoneDepth + ripple,
+    "ripple",
+  ),
   rippleNormals: pass(rippleNormals, "rippleNormals"),
   caustics: [causticsVertex, causticsFragment, "caustics"] as const,
 };
@@ -93,6 +115,7 @@ export const lagoonWater = pass(
     surface +
     noise +
     weather +
+    fbm +
     atmosphere +
     coast +
     bathymetry +

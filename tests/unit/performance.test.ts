@@ -114,3 +114,33 @@ it("falls back to auto for invalid profiles and respects fixed screenshots", () 
     glare: false,
   });
 });
+it("balances 50 post resizes and failed texture setup without masking leaks at disposal", () => {
+  const { context, gl } = mock();
+  const device = createDevice(
+    { getContext: context } as unknown as HTMLCanvasElement,
+    false,
+    true,
+  );
+  const tracker = device.tracker!;
+  const post = createPost(device, vi.fn(), false, null);
+  for (let i = 0; i < 50; i++) {
+    post.resize(320 + i, 200 + i);
+    expect(tracker.snapshot().objects.framebuffers.live).toBe(7);
+  }
+  const peak = tracker.snapshot();
+  expect(peak.peakTextureBytes).toBeGreaterThan(peak.textureBytes);
+  gl.texStorage2D.mockImplementationOnce(() => {
+    throw Error("allocation failed");
+  });
+  expect(() => device.tex(16, 16, gl.RGBA32F)).toThrow("allocation failed");
+  post.dispose();
+  post.dispose();
+  device.profiler!.dispose();
+  const end = tracker.snapshot();
+  expect(end.textureBytes).toBe(0);
+  expect(peak.objects.textures.live).toBe(7);
+  for (const item of Object.values(end.objects)) {
+    expect(item.live).toBe(0);
+    expect(item.created).toBe(item.deleted);
+  }
+});

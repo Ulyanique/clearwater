@@ -11,7 +11,7 @@ vec3 suspended(vec3 under, vec3 P, vec3 tr, float s, vec3 SIG_T, vec3 SUN, float
     vec2 of = vec2(hash12(id+3.1), hash12(id+7.7)) - 0.5;
     float fw = fwidth(q.x) + fwidth(q.y);
     float dot_ = smoothstep(0.10 + fw, 0.0, length(f - of*0.6)) * step(1.0-0.012*uParticles, r) * step(tt, s);
-    float fade = exp(-SIG_T.g*tt*2.0) * smoothstep(1.2, 0.3, fw);
+    float fade = exp(-SIG_T.g*tt*2.0) * (1.0-smoothstep(0.3, 1.2, fw));
     under += dot_ * fade * SUN * Ts * 0.022 * mix(vec3(0.9,1.0,0.95), vec3(0.4,0.35,0.3), step(0.992, r));
   }
 

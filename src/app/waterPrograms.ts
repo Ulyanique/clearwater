@@ -9,6 +9,7 @@ export function waterPrograms(
   initialShore: number,
   initialVegetation: number,
   status: Output["status"],
+  hybrid = false,
 ) {
   // Specialize away terrain searches for open water. Compile the alternate
   // program only if the user crosses the shoreline toggle during this session.
@@ -56,7 +57,18 @@ export function waterPrograms(
           failed.has(key)
         )
           continue;
-        const variant = key === "sand" ? bareCoast : shaders[key];
+        const source = key === "sand" ? bareCoast : shaders[key];
+        const variant =
+          hybrid && !cache[key]
+            ? ([
+                source[0],
+                source[1].replace(
+                  "#version 300 es",
+                  "#version 300 es\n#define HYBRID_ROCKS",
+                ),
+                source[2],
+              ] as const)
+            : source;
         try {
           if (!cache[key] && completion !== undefined) {
             pending = { key, job: scope.link(...variant) };

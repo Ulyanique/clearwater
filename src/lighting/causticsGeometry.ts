@@ -6,20 +6,18 @@ export function buildGrid(G: number) {
       v[o++] = i / G;
       v[o++] = j / G;
     }
-  const idx = new Uint32Array(G * G * 6);
+  // WebGL2 fixed-index restart separates rows without bridge triangles.
+  // Top, bottom, next top, next bottom keeps the original b–c diagonal.
+  // Winding flips; this additive pass uses neither culling nor gl_FrontFacing.
+  const idx = new Uint32Array(G * 2 * (G + 1) + G - 1);
   o = 0;
-  for (let j = 0; j < G; j++)
-    for (let i = 0; i < G; i++) {
-      const a = j * (G + 1) + i,
-        b = a + 1,
-        c = a + G + 1,
-        d = c + 1;
+  for (let j = 0; j < G; j++) {
+    if (j) idx[o++] = 0xffffffff;
+    for (let i = 0; i <= G; i++) {
+      const a = j * (G + 1) + i;
       idx[o++] = a;
-      idx[o++] = b;
-      idx[o++] = c;
-      idx[o++] = b;
-      idx[o++] = d;
-      idx[o++] = c;
+      idx[o++] = a + G + 1;
     }
+  }
   return { vertices: v, indices: idx };
 }

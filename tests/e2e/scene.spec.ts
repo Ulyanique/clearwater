@@ -581,10 +581,143 @@ test("live FPS cap keeps the Full worker and reports frame intervals", async ({
     timeout: 30000,
   });
   await expect(page.locator("#dbg")).toContainText("P95");
+  await page.locator("#copyPerformance").click();
+  const report = JSON.parse(
+    await page.locator("#performanceText").inputValue(),
+  );
+  expect(report.thread).toBe("Worker");
+  expect(report.resources.objects.textures.live).toBeGreaterThan(0);
+  expect(report.resources.peakTextureBytes).toBeGreaterThanOrEqual(
+    report.resources.textureBytes,
+  );
+  expect(report.fpsLimit).toBe(30);
+  expect(report.presentationMs.samples).toBeGreaterThan(0);
   await fps.selectOption("60");
   await expect(page.locator("#dbg")).toContainText("Worker · 60 FPS", {
     timeout: 30000,
   });
   expect(page.workers()[0]).toBe(worker);
+  await expect(page.locator("#err")).toBeEmpty();
+});
+test("JSON editor round trip, rejection and deferred shader switch", async ({
+  page,
+}) => {
+  await page.goto(url + "?lagoon&quality=low&caustics=bad");
+  await page.locator("summary").click();
+  await page.getByRole("button", { name: "Display" }).click();
+  await page.locator("#copyJson").click();
+  const editor = page.locator("#jsonText");
+  const data = JSON.parse(await editor.inputValue());
+  expect(data.settings.causMode).toBe("auto");
+  data.settings.Mirror = 145;
+  data.settings.shader = "full";
+  data.scene.density = 123;
+  data.pose.x = 4;
+  const load = async () => {
+    await editor.fill(JSON.stringify(data));
+    await page.locator("#pasteJson").click();
+  };
+  await load();
+  await expect(page.locator("#notice")).toContainText("Loaded");
+  await expect(page.locator("#density")).toHaveValue("123");
+  await page.locator("#copyJson").click();
+  expect(JSON.parse(await editor.inputValue())).toEqual(data);
+  data.settings.Mirror = -1;
+  data.scene.density = 99;
+  await load();
+  await expect(page.locator("#notice")).toContainText("Invalid");
+  await expect(page.locator("#density")).toHaveValue("123");
+  await expect(page.locator("canvas[data-renderer=worker]")).toHaveCount(0);
+  await expect(page.locator("#err")).toBeEmpty();
+});
+test("hybrid candidate validation matches Full across camera pitches", async ({
+  page,
+}) => {
+  async function frame(option: string, pitch: string) {
+    await page.goto(
+      url +
+        `?full&t=5&frames=1&quality=low&bed=sand&pitch=${pitch}&boulders=95${option}`,
+    );
+    await page.waitForFunction(
+      'window.__frames===1 || !document.querySelector("#err").hidden',
+    );
+    await expect(page.locator("#err")).toBeEmpty();
+    await expect(page.locator("#activeShader")).toHaveText("Active: full");
+    return page.evaluate(() => {
+      const gl = document
+        .querySelector<HTMLCanvasElement>("#c")!
+        .getContext("webgl2")!;
+      const data = new Uint8Array(
+        gl.drawingBufferWidth * gl.drawingBufferHeight * 4,
+      );
+      gl.readPixels(
+        0,
+        0,
+        gl.drawingBufferWidth,
+        gl.drawingBufferHeight,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        data,
+      );
+      if (gl.getError()) throw Error("GL error");
+      return Array.from(data);
+    });
+  }
+  for (const pitch of ["-.7", "-.35"]) {
+    const full = await frame("", pitch),
+      hybrid = await frame("&hybrid", pitch),
+      mask = await frame("&hybrid=mask", pitch);
+    let hits = 0,
+      changed = 0,
+      error = 0;
+    const pixelErrors: number[] = [];
+    for (let i = 0; i < full.length; i += 4) {
+      if (mask[i + 1] > hybrid[i + 1] + 10) hits++;
+      let pixel = 0;
+      for (let j = i; j < i + 3; j++) {
+        const d = Math.abs(full[j] - hybrid[j]);
+        error += d;
+        pixel = Math.max(pixel, d);
+        if (d) changed++;
+      }
+      pixelErrors.push(pixel);
+    }
+    pixelErrors.sort((a, b) => a - b);
+    const mae = error / (full.length * 0.75),
+      p95 = pixelErrors[Math.floor(pixelErrors.length * 0.95)];
+    console.log({
+      pitch,
+      hits,
+      accepted: hits / pixelErrors.length,
+      changed,
+      mae,
+      p95,
+    });
+    expect(hits).toBeGreaterThan(30);
+    expect(changed).toBeGreaterThan(30);
+    expect(mae).toBeLessThan(4);
+    expect(p95).toBeLessThan(64);
+  }
+});
+test("live hybrid worker releases geometry on switching to Safe", async ({
+  page,
+}) => {
+  await page.goto(url + "?full&hybrid&quality=low&boulders=95&debug");
+  const screen = page.locator("canvas[data-renderer=worker]");
+  await expect(screen).toBeVisible({ timeout: 30000 });
+  await expect(page.locator("#dbg")).toContainText("Worker", {
+    timeout: 30000,
+  });
+  await page.locator("summary").click();
+  await page.getByRole("button", { name: "Display" }).click();
+  await page.locator("#copyPerformance").click();
+  const report = JSON.parse(
+    await page.locator("#performanceText").inputValue(),
+  );
+  expect(report.resources.objects.vertexArrays.live).toBeGreaterThanOrEqual(10);
+  await page.locator("#shader").selectOption("safe");
+  await page.locator("#applyShader").click();
+  await expect(screen).toHaveCount(0);
+  await expect(page.locator("#activeShader")).toHaveText("Active: safe");
   await expect(page.locator("#err")).toBeEmpty();
 });

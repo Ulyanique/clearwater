@@ -32,6 +32,14 @@ export function bindTravel(signal: AbortSignal) {
     get vertical() {
       return Number(held.has("KeyE")) - Number(held.has("KeyQ"));
     },
+    get position() {
+      return { x, z };
+    },
+    setPosition(nextX: number, nextZ: number) {
+      stop();
+      x = nextX;
+      z = nextZ;
+    },
     reset() {
       stop();
       x = z = 0;

@@ -516,3 +516,15 @@ body.idle canvas {
     height: 46px;
   }
 }
+#performanceText,
+#jsonText {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  background: #001821aa;
+  color: #e4ffff;
+  border: 1px solid #ffffff40;
+  border-radius: 10px;
+  padding: 10px;
+  font: 12px/1.45 monospace;
+}

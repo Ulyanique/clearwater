@@ -1,3 +1,5 @@
+import { geometryPass } from "../geometry/pass";
+import { stoneGrowth } from "../simulation/shoal";
 import { FrameHistory } from "../performance/pacing";
 import { Startup, frameGate, initialScale } from "../performance/startup";
 import { beds } from "../simulation/seabeds";
@@ -57,6 +59,9 @@ export function createEngine(
     mip: true,
     aniso: 16,
   });
+  const hybrid = mode === "full" && query.has("hybrid");
+  let geometry: ReturnType<typeof geometryPass> | undefined,
+    failed = false;
   const water = createWaterPass(
     device,
     scope,
@@ -69,6 +74,7 @@ export function createEngine(
     vegetation,
     mode,
     output,
+    hybrid,
   );
   let pipeline = createPost(
     device,
@@ -187,9 +193,7 @@ export function createEngine(
       });
       const shore = water.resolveShore(state.shore, state.vegetation);
       // One growth curve for both passes, not a pow per stone per ray.
-      const boulders = water.supportsRocks()
-        ? 1 - (1 - state.boulders) ** 2.4
-        : 0;
+      const boulders = water.supportsRocks() ? stoneGrowth(state.boulders) : 0;
       ripples.step(basis, drop, weather.rain, from, {
         bed: beds.indexOf(state.seabed),
         shore,
@@ -197,6 +201,19 @@ export function createEngine(
         surface: ocean.surfRT.t,
         length: ocean.L,
       });
+      let mesh;
+      if (hybrid && !failed && boulders > 0) {
+        profiler?.pass("Geometry");
+        try {
+          geometry ??= own(geometryPass(device, "auto"));
+          mesh = geometry.render(hdr.w, hdr.h, basis, fov, state.boulders);
+        } catch (error) {
+          if (gl.isContextLost()) throw error;
+          failed = true;
+          geometry?.dispose();
+          console.warn("Geometry disabled", error);
+        }
+      }
       water(
         hdr,
         basis,
@@ -208,6 +225,8 @@ export function createEngine(
         fov,
         burst,
         options.time ?? waveTime,
+        mesh,
+        query.get("hybrid") === "mask",
       );
       pipeline.post(
         t,
@@ -230,6 +249,7 @@ export function createEngine(
           hdr.h,
           quality,
           history!.report() + profiler.report(),
+          device.tracker!.snapshot(),
         );
         intervals = 1;
         sampleStart = now;

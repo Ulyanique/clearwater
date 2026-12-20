@@ -30,6 +30,7 @@ export function bindDisplay(
   shader.addEventListener("change", explain, { signal });
   const causMode = get("causMode") as HTMLSelectElement;
   causMode.value = query.get("caustics") ?? "auto";
+  if (!causMode.value) causMode.value = "auto";
   get("applyShader").addEventListener("click", () => get("apply").click(), {
     signal,
   });

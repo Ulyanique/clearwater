@@ -40,9 +40,21 @@ export class FrameHistory {
     this.values[this.cursor] = seconds * 1000;
     this.cursor = (this.cursor + 1) % 120;
   }
-  report() {
+  snapshot() {
     const sorted = this.values.slice().sort((a, b) => a - b);
-    if (!sorted.length) return "";
-    return `P95 ${sorted[Math.ceil(sorted.length * 0.95) - 1].toFixed(1)} ms · max ${sorted[sorted.length - 1].toFixed(1)} ms\n`;
+    if (!sorted.length) return;
+    const percentile = (p: number) => sorted[Math.ceil(sorted.length * p) - 1];
+    return {
+      samples: sorted.length,
+      p50: percentile(0.5),
+      p95: percentile(0.95),
+      p99: percentile(0.99),
+      max: sorted[sorted.length - 1],
+    };
+  }
+  report() {
+    const summary = this.snapshot();
+    if (!summary) return "";
+    return `P95 ${summary.p95.toFixed(1)} ms · max ${summary.max.toFixed(1)} ms\n`;
   }
 }

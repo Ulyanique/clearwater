@@ -1,4 +1,5 @@
 export function label(slider: HTMLInputElement, text: string) {
+  if (slider.getAttribute("aria-valuetext") === text) return;
   slider.setAttribute("aria-valuetext", text);
   (slider.previousElementSibling as HTMLOutputElement).value = text;
   slider.style.setProperty(

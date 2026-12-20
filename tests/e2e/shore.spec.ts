@@ -15,17 +15,23 @@ test("GPU shoal: no flux through rock, slower shallow waves and fading foam", as
     const gl = document.createElement("canvas").getContext("webgl2")!;
     if (!gl.getExtension("EXT_color_buffer_float"))
       throw Error("Float target unavailable");
-    const prog = gl.createProgram();
-    for (const [type, source] of [
-      [gl.VERTEX_SHADER, vs],
-      [gl.FRAGMENT_SHADER, fs],
-    ] as const) {
-      const shader = gl.createShader(type)!;
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      gl.attachShader(prog, shader);
+    function compile(sourceFS: string) {
+      const prog = gl.createProgram();
+      for (const [type, source] of [
+        [gl.VERTEX_SHADER, vs],
+        [gl.FRAGMENT_SHADER, sourceFS],
+      ] as const) {
+        const shader = gl.createShader(type)!;
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        gl.attachShader(prog, shader);
+      }
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS))
+        throw Error(gl.getProgramInfoLog(prog) ?? "link failed");
+      return prog;
     }
-    gl.linkProgram(prog);
+    const prog = compile(fs);
     gl.useProgram(prog);
     const uniform = (name: string) => gl.getUniformLocation(prog, name);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -136,7 +142,34 @@ test("GPU shoal: no flux through rock, slower shallow waves and fading foam", as
     const beach = step(empty);
     gl.uniform2f(uniform("uCenter"), 0, 0);
     const sea = step(empty);
+    // Compare the vertical solver to the general clipped ray on the same GPU.
+    const compare = compile(
+      fs.slice(0, fs.indexOf("void main(){")) +
+        `
+    void main(){
+      vec2 p=(vUv-.5)*7.+vec2(0.,-3.);
+      float path=7.;vec3 normal;
+      traceStones(vec3(p.x,1.,p.y),vec3(0.,-1.,0.),path,normal);
+      o=vec4(stoneDepth(p,6.),path-1.,0.,1.);
+    }`,
+    );
+    gl.useProgram(compare);
+    let columnError = 0,
+      hits = 0;
+    for (const growth of [0.05, 0.4, 0.75, 1]) {
+      gl.uniform1f(gl.getUniformLocation(compare, "uBoulders"), growth);
+      const values = step(empty);
+      for (let i = 0; i < values.length; i += 4) {
+        if (values[i] < 6) hits++;
+        columnError = Math.max(
+          columnError,
+          Math.abs(values[i] - values[i + 1]),
+        );
+      }
+    }
     return {
+      columnError,
+      hits,
       depthError,
       error: gl.getError(),
       beach: beach[center + 2],
@@ -152,6 +185,8 @@ test("GPU shoal: no flux through rock, slower shallow waves and fading foam", as
       decay: faded[edge + 3],
     };
   });
+  expect(result.hits).toBeGreaterThan(1000);
+  expect(result.columnError).toBeLessThan(0.001);
   expect(result.depthError).toBeLessThan(0.001);
   expect(result.beach).toBeLessThan(0);
   expect(result.sea).toBeGreaterThan(0);

@@ -1,6 +1,7 @@
 export const passes = [
   "Ocean FFT",
   "Ripples",
+  "Geometry",
   "Caustics",
   "Water",
   "Glare",

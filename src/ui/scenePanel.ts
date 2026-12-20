@@ -57,6 +57,12 @@ export function bindPanel(
 ) {
   const panel = document.querySelector<HTMLDetailsElement>("#scene")!;
   const form = panel.querySelector("form")!;
+  // Session controls have their own listeners. Keep them out of the scene
+  // persistence and sky/weather refresh paths, including during JSON import.
+  for (const section of form.querySelectorAll("#display,#camera,#sound"))
+    section.addEventListener("input", (event) => event.stopPropagation(), {
+      signal,
+    });
   const weather = bindWeather(form, signal);
   const sky = bindSky(form, signal);
   const draw = form.querySelector<HTMLInputElement>("#drawRipples")!;

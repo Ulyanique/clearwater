@@ -29,12 +29,7 @@ void main(){
   if(!uReuseDepth||outside){
     depth=floorDepth(world);
   #ifndef OPEN_WATER
-    if(uBoulders>0.){
-      // Start above even the tallest crest so dry cells have negative depth.
-      float path=depth+1.;vec3 normal;
-      traceStones(vec3(world.x,1.,world.y),vec3(0.,-1.,0.),path,normal);
-      depth=path-1.;
-    }
+    if(uBoulders>0.)depth=stoneDepth(world,depth);
   #endif
   }
   if(depth<=0.){o=vec4(0.,0.,-1.,0.);return;}

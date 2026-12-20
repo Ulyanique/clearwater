@@ -128,3 +128,31 @@ it("applies valid underwater preview parameters without a fake entry", () => {
   expect(cam.h).toBe(-0.45);
   expect(input("fov").value).toBe("108");
 });
+it("restores world coordinates and rejects invalid poses", async () => {
+  const writeText = vi.fn();
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  input("copyJson").click();
+  await Promise.resolve();
+  const editor = input("jsonText");
+  expect(writeText).toHaveBeenCalledWith(editor.value);
+  const data = JSON.parse(editor.value);
+  const load = () => {
+    editor.value = JSON.stringify(data);
+    input("pasteJson").click();
+  };
+  data.pose = { x: 3, z: 6, yaw: 1, pitch: 0.3 };
+  load();
+  expect(frame(0).offset).toEqual({ x: 3, z: 6 });
+  expect(cam.yaw).toBe(1);
+  data.pose.pitch = 10;
+  data.pose.yaw = 2;
+  load();
+  expect(cam.yaw).toBe(1);
+  data.version = 99;
+  load();
+  expect(input("notice").textContent).toContain("Invalid");
+  Reflect.deleteProperty(navigator, "clipboard");
+});

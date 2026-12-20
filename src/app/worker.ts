@@ -8,7 +8,15 @@ export function workerRenderer(
   const resources = lifecycle();
   const canvas = new OffscreenCanvas(1, 1);
   let engine: ReturnType<typeof createEngine>;
+  // The client permits only one outstanding frame. Until transfer succeeds,
+  // its bitmap and retry timer belong to this render session.
+  let pending: ImageBitmap | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   function fail(error: unknown) {
+    if (resources.signal.aborted) return;
+    clearTimeout(retry);
+    pending?.close();
+    pending = undefined;
     resources.dispose();
     send({ type: "failed", message: String(error) });
   }
@@ -17,17 +25,25 @@ export function workerRenderer(
     () => fail("Worker context lost"),
     { signal: resources.signal },
   );
+  function deliver() {
+    try {
+      if (!engine.available()) {
+        retry = setTimeout(deliver, 4);
+        return;
+      }
+      send({ type: "frame", bitmap: pending! }, [pending!]);
+      pending = undefined;
+    } catch (error) {
+      fail(error);
+    }
+  }
   function draw(frame: Frame) {
     try {
       if (!engine.draw(frame)) {
-        setTimeout(() => draw(frame), 16);
+        retry = setTimeout(() => draw(frame), 16);
         return;
       }
-      const bitmap = canvas.transferToImageBitmap();
-      function deliver() {
-        if (engine.available()) send({ type: "frame", bitmap }, [bitmap]);
-        else setTimeout(deliver, 4);
-      }
+      pending = canvas.transferToImageBitmap();
       deliver();
     } catch (error) {
       fail(error);
@@ -36,6 +52,7 @@ export function workerRenderer(
   return async (
     request: { frame: Frame } | { config: Settings; bed: string },
   ) => {
+    if (resources.signal.aborted) return;
     if ("frame" in request) return draw(request.frame);
     try {
       const { config, bed } = request;
@@ -51,18 +68,24 @@ export function workerRenderer(
         resources,
       );
       const { gl, texture } = engine;
-      const image = await createImageBitmap(await (await fetch(bed)).blob());
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texSubImage2D(
-        gl.TEXTURE_2D,
-        0,
-        0,
-        0,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        image,
+      const image = await createImageBitmap(
+        await (await fetch(bed, { signal: resources.signal })).blob(),
       );
-      image.close();
+      try {
+        if (resources.signal.aborted) return;
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texSubImage2D(
+          gl.TEXTURE_2D,
+          0,
+          0,
+          0,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          image,
+        );
+      } finally {
+        image.close();
+      }
       gl.generateMipmap(gl.TEXTURE_2D);
       send({ type: "ready" });
     } catch (error) {

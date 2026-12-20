@@ -28,14 +28,29 @@ export function createOcean(
 
     const pResolve = prog(...shaders.resolve);
 
+    // The resolved surface belongs to this context. Its identity alone is not
+    // a cache key: the same texture is overwritten on every new wave sample.
+    let revision = 0,
+      lastTime = NaN,
+      lastHeight = NaN,
+      lastX = NaN,
+      lastZ = NaN;
     function runFFT(t: number, height = 1, drift = { x: 0, z: 0 }) {
+      const x = (drift.x * 0.22) % L,
+        z = (drift.z * 0.22) % L;
+      if (
+        height === lastHeight &&
+        (height === 0 || (t === lastTime && x === lastX && z === lastZ))
+      )
+        return;
+      lastHeight = NaN;
       gl.disable(gl.BLEND);
       target(fftA);
       gl.useProgram(pSpec.p);
       bindT(0, h0Tex);
       gl.uniform1i(pSpec.u.uH0, 0);
       gl.uniform1f(pSpec.u.uT, t);
-      gl.uniform2f(pSpec.u.uOffset, (drift.x * 0.22) % L, (drift.z * 0.22) % L);
+      gl.uniform2f(pSpec.u.uOffset, x, z);
       gl.uniform1f(pSpec.u.uL, L);
       fullscreen();
       gl.useProgram(pFFT.p);
@@ -59,9 +74,22 @@ export function createOcean(
       fullscreen();
       gl.bindTexture(gl.TEXTURE_2D, surfRT.t);
       gl.generateMipmap(gl.TEXTURE_2D);
+      lastTime = t;
+      lastHeight = height;
+      lastX = x;
+      lastZ = z;
+      revision++;
     }
 
-    return { surfRT, runFFT, dispose, L };
+    return {
+      get revision() {
+        return revision;
+      },
+      surfRT,
+      runFFT,
+      dispose,
+      L,
+    };
   } catch (error) {
     dispose();
     throw error;

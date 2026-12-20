@@ -19,7 +19,7 @@ const config: Settings = {
 };
 function setup() {
   const { gl, context } = mock();
-  const bitmap = {};
+  const bitmap = { close: vi.fn() };
   const canvas = Object.assign(new EventTarget(), {
     getContext: context,
     transferToImageBitmap: () => bitmap,
@@ -99,7 +99,13 @@ it("worker retries unfinished links and transfers one completed frame", async ()
   expect(send).toHaveBeenCalledWith({ type: "frame", bitmap }, [bitmap]);
   for (let i = 0; i < 16; i++) await receive({ frame });
   expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: "stats" }));
+  gl.clientWaitSync.mockReturnValueOnce(gl.TIMEOUT_EXPIRED);
+  await receive({ frame });
+  const count = send.mock.calls.length;
   canvas.dispatchEvent(new Event("webglcontextlost"));
+  await vi.runAllTimersAsync();
+  expect(bitmap.close).toHaveBeenCalledOnce();
+  expect(send).toHaveBeenCalledTimes(count + 1);
   expect(send).toHaveBeenCalledWith(
     expect.objectContaining({ type: "failed" }),
   );
@@ -111,7 +117,7 @@ it("reports failed worker initialization and invalid frame requests", async () =
   const receive = workerRenderer(send);
   await receive({ config, bed: "bed" });
   await receive({ frame: {} as Frame });
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledTimes(1);
 });
 it("wires up the standalone worker entry point", async () => {
   setup();
@@ -126,4 +132,29 @@ it("wires up the standalone worker entry point", async () => {
       { transfer: [] },
     ),
   );
+});
+it("closes a late decoded texture without publishing ready after loss", async () => {
+  const { canvas } = setup();
+  const close = vi.fn();
+  const send = vi.fn();
+  vi.stubGlobal("createImageBitmap", async () => {
+    canvas.dispatchEvent(new Event("webglcontextlost"));
+    return { close };
+  });
+  await workerRenderer(send)({ config, bed: "bed" });
+  expect(close).toHaveBeenCalledOnce();
+  expect(send).not.toHaveBeenCalledWith({ type: "ready" });
+  expect(send).toHaveBeenCalledWith(
+    expect.objectContaining({ type: "failed" }),
+  );
+});
+it("ignores a rejected fetch after context loss", async () => {
+  const { canvas } = setup();
+  const send = vi.fn();
+  vi.stubGlobal("fetch", async () => {
+    canvas.dispatchEvent(new Event("webglcontextlost"));
+    throw Error("aborted");
+  });
+  await workerRenderer(send)({ config, bed: "bed" });
+  expect(send.mock.calls.filter(([r]) => r.type === "failed")).toHaveLength(1);
 });

@@ -402,3 +402,92 @@ it("binds Lagoon presets by name and supplies plain numeric uniforms even if con
   expect(ui.optics.find((x) => x.name === "uReef")?.value).toBe(0);
   expect(structuredClone(ui.optics)).toEqual(ui.optics);
 });
+it("round trips configuration and rejects invalid settings before changing the scene", async () => {
+  get("pasteJson").click();
+  const editor = get("jsonText") as HTMLTextAreaElement;
+  get("copyJson").click();
+  const data = JSON.parse(editor.value);
+  data.settings.Mirror = 134;
+  data.scene.density = 120;
+  const load = () => {
+    editor.value = JSON.stringify(data);
+    get("pasteJson").click();
+  };
+  load();
+  expect((get("Mirror") as HTMLInputElement).value).toBe("134");
+  expect((get("density") as HTMLInputElement).value).toBe("120");
+  data.scene.density = 40;
+  data.settings.Mirror = 999;
+  load();
+  expect((get("density") as HTMLInputElement).value).toBe("120");
+  expect(get("notice").textContent).toContain("Invalid");
+  editor.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "h", bubbles: true }),
+  );
+  editor.dispatchEvent(new Event("input", { bubbles: true }));
+});
+it("keeps session controls out of scene persistence and commits an import once", () => {
+  const writes = vi.spyOn(Storage.prototype, "setItem");
+  try {
+    const before = ui.state;
+    for (const id of ["Mirror", "fov", "audio-master", "scale"]) {
+      const field = get(id) as HTMLInputElement;
+      for (let i = 0; i < 25; i++) {
+        field.value = String(50 + i);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }
+    expect(ui.state).toBe(before);
+    expect(writes).not.toHaveBeenCalled();
+    get("copyJson").click();
+    get("pasteJson").click();
+    expect(writes).toHaveBeenCalledTimes(1);
+  } finally {
+    writes.mockRestore();
+  }
+});
+it("normalizes invalid caustics URL values for JSON round trips", () => {
+  ui.dispose();
+  ui = mountUI(false, false, new URLSearchParams("caustics=unknown"));
+  get("copyJson").click();
+  get("pasteJson").click();
+  expect(get("notice").textContent).toContain("Loaded");
+});
+it("isolates performance samples across cap, visibility, size and disposal", async () => {
+  const { diagnostics } = await import("../../src/ui/diagnostics");
+  const controller = new AbortController();
+  let cap = 60;
+  const monitor = diagnostics(controller.signal, "Worker", () => cap);
+  const canvas = document.createElement("canvas");
+  const button = get("copyPerformance") as HTMLButtonElement;
+  const frame = () => {
+    vi.advanceTimersByTime(17);
+    monitor.present(canvas);
+  };
+  frame();
+  frame();
+  button.click();
+  const text = get("performanceText") as HTMLTextAreaElement;
+  expect(JSON.parse(text.value).presentationMs).toEqual({
+    samples: 1,
+    p50: 17,
+    p95: 17,
+    p99: 17,
+    max: 17,
+  });
+  text.dispatchEvent(new KeyboardEvent("keydown", { key: "h", bubbles: true }));
+  cap = 30;
+  frame();
+  expect(button.disabled).toBe(true);
+  frame();
+  canvas.width++;
+  frame();
+  expect(button.disabled).toBe(true);
+  frame();
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(button.disabled).toBe(true);
+  frame();
+  frame();
+  controller.abort();
+  expect(button.disabled).toBe(true);
+});

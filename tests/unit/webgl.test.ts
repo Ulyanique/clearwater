@@ -247,3 +247,43 @@ it("invalidates cached obstacle depths when terrain changes but not on texel shi
   ).toEqual([0, 1, 0, 0, 0, 1]);
   r.dispose();
 });
+it("reuses only identical resolved surfaces and ignores drift for flat water", () => {
+  const { open } = mock();
+  const draw = vi.fn();
+  const ocean = createOcean(open(), draw);
+  ocean.runFFT(1);
+  ocean.runFFT(1);
+  expect(ocean.revision).toBe(1);
+  ocean.runFFT(2);
+  ocean.runFFT(2, 1, { x: 1, z: 0 });
+  ocean.runFFT(2, 1, { x: 1, z: 1 });
+  ocean.runFFT(2, 0);
+  ocean.runFFT(3, 0, { x: 1, z: 1 });
+  expect(ocean.revision).toBe(5);
+  expect(draw).toHaveBeenCalledTimes(90);
+  ocean.dispose();
+});
+it("invalidates cached RGB on light, surface, version and interrupted draw", () => {
+  const { open, gl } = mock();
+  const pass = createCaustics(open(), 4.6, 1.6);
+  const sun: [number, number, number] = [0, 1, 0];
+  const t = {};
+  pass.render(sun, t, 1);
+  pass.render([...sun], t, 1);
+  expect(gl.drawElementsInstanced).toHaveBeenCalledTimes(3);
+  sun[2] = 0.1;
+  pass.render(sun, t, 1);
+  pass.render(sun, t, 2);
+  pass.render(sun, {}, 2);
+  pass.render(sun, t);
+  pass.render(sun, t);
+  pass.render(sun, t, 2);
+  expect(gl.drawElementsInstanced).toHaveBeenCalledTimes(21);
+  gl.drawElementsInstanced.mockImplementationOnce(() => {
+    throw Error("draw");
+  });
+  expect(() => pass.render(sun, t, 3)).toThrow();
+  pass.render(sun, t, 2);
+  expect(gl.drawElementsInstanced).toHaveBeenCalledTimes(25);
+  pass.dispose();
+});
