@@ -704,6 +704,95 @@ test("hybrid candidate validation matches Full across wave times and camera pitc
     expect(p95).toBeLessThan(64);
   }
 });
+test("hybrid stays temporally close to Full during a deterministic wave sequence", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    let frames = 0,
+      step = 0;
+    const captures: number[][] = [];
+    Object.defineProperty(window, "__hybridCaptures", {
+      value: captures,
+      configurable: true,
+    });
+    const request = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (callback) =>
+      request(() => callback(1000 + step++ * 100));
+    Object.defineProperty(window, "__frames", {
+      configurable: true,
+      get: () => frames,
+      set: (value: number) => {
+        frames = value;
+        if (value > 0) {
+          const canvas = document.querySelector("canvas")!;
+          const gl = canvas.getContext("webgl2")!;
+          const pixels = new Uint8Array(
+            gl.drawingBufferWidth * gl.drawingBufferHeight * 4,
+          );
+          gl.readPixels(
+            0,
+            0,
+            gl.drawingBufferWidth,
+            gl.drawingBufferHeight,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            pixels,
+          );
+          captures.push(Array.from(pixels));
+        }
+      },
+    });
+  });
+  async function sequence(mode: string) {
+    await page.goto(
+      url +
+        `?full&t=5&frames=6&main&quality=low&bed=sand&pitch=-.7&boulders=95${mode}`,
+    );
+    await page.waitForFunction(
+      'window.__frames===6 || !document.querySelector("#err").hidden',
+    );
+    await expect(page.locator("#err")).toBeEmpty();
+    return page.evaluate(
+      () =>
+        (window as unknown as Window & { __hybridCaptures: number[][] })
+          .__hybridCaptures,
+    );
+  }
+  const full = await sequence(""),
+    hybrid = await sequence("&hybrid");
+  expect(full).toHaveLength(6);
+  expect(hybrid).toHaveLength(6);
+  let totalError = 0,
+    values = 0,
+    changed = 0;
+  const errors: number[] = [];
+  for (let frame = 0; frame < 6; frame++) {
+    expect(hybrid[frame]).toHaveLength(full[frame].length);
+    for (let i = 0; i < full[frame].length; i += 4) {
+      let pixel = 0;
+      for (let channel = 0; channel < 3; channel++) {
+        const delta = Math.abs(
+          full[frame][i + channel] - hybrid[frame][i + channel],
+        );
+        totalError += delta;
+        values++;
+        pixel = Math.max(pixel, delta);
+        if (delta) changed++;
+      }
+      errors.push(pixel);
+    }
+  }
+  errors.sort((a, b) => a - b);
+  const mae = totalError / values,
+    p95 = errors[Math.floor(errors.length * 0.95)];
+  let motion = 0;
+  for (let i = 0; i < full[0].length; i++)
+    if (full[0][i] !== full[5][i]) motion++;
+  console.log({ frames: full.length, mae, p95, changed, motion });
+  expect(mae).toBeLessThan(4);
+  expect(p95).toBeLessThan(64);
+});
+
 test("live hybrid worker releases geometry on switching to Safe", async ({
   page,
 }) => {
