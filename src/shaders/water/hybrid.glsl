@@ -18,9 +18,8 @@ bool meshCandidate(vec3 origin,vec3 ray,float limit,out int stone,out float dist
       if(!traceStoneIndex(id,origin,ray,exact,exactNormal)||abs(exact-t)>.045||dot(nd.xyz,exactNormal)<.88)return false;
       stone=id;distanceM=exact;base=material.rgb;normal=normalize(nd.xyz);return true;
     }
-    if(t>=limit)return false;
+    if(t>=limit||nd.a<=0.||delta<0.)return false;
     t=min(limit,t+clamp(delta,.01,limit*.5+.01));
-    if(nd.a<=0.||delta<0.)t=limit;
   }
   return false;
 }
