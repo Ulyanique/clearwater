@@ -630,13 +630,13 @@ test("JSON editor round trip, rejection and deferred shader switch", async ({
   await expect(page.locator("canvas[data-renderer=worker]")).toHaveCount(0);
   await expect(page.locator("#err")).toBeEmpty();
 });
-test("hybrid candidate validation matches Full across camera pitches", async ({
+test("hybrid candidate validation matches Full across wave times and camera pitches", async ({
   page,
 }) => {
-  async function frame(option: string, pitch: string) {
+  async function frame(option: string, pitch: string, time: number) {
     await page.goto(
       url +
-        `?full&t=5&frames=1&quality=low&bed=sand&pitch=${pitch}&boulders=95${option}`,
+        `?full&t=${time}&frames=1&quality=low&bed=sand&pitch=${pitch}&boulders=95${option}`,
     );
     await page.waitForFunction(
       'window.__frames===1 || !document.querySelector("#err").hidden',
@@ -663,10 +663,14 @@ test("hybrid candidate validation matches Full across camera pitches", async ({
       return Array.from(data);
     });
   }
-  for (const pitch of ["-.7", "-.35"]) {
-    const full = await frame("", pitch),
-      hybrid = await frame("&hybrid", pitch),
-      mask = await frame("&hybrid=mask", pitch);
+  for (const { pitch, time } of [
+    { pitch: "-.7", time: 0 },
+    { pitch: "-.7", time: 5 },
+    { pitch: "-.35", time: 10 },
+  ]) {
+    const full = await frame("", pitch, time),
+      hybrid = await frame("&hybrid", pitch, time),
+      mask = await frame("&hybrid=mask", pitch, time);
     let hits = 0,
       changed = 0,
       error = 0;
@@ -687,6 +691,7 @@ test("hybrid candidate validation matches Full across camera pitches", async ({
       p95 = pixelErrors[Math.floor(pixelErrors.length * 0.95)];
     console.log({
       pitch,
+      time,
       hits,
       accepted: hits / pixelErrors.length,
       changed,
