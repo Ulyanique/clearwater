@@ -704,7 +704,7 @@ test("hybrid candidate validation matches Full across wave times and camera pitc
     expect(p95).toBeLessThan(64);
   }
 });
-test("hybrid stays temporally close to Full during a deterministic wave sequence", async ({
+test("hybrid stays close to Full across deterministic frames at a fixed wave phase", async ({
   page,
 }) => {
   await page.addInitScript(() => {
