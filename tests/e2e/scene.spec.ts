@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 const url = new URL("../../index.html", import.meta.url).href;
-async function installPixelCapture(page: Page) {
-  await page.addInitScript(() => {
+async function installPixelCapture(page: Page, captureEvery = 1) {
+  await page.addInitScript((stride: number) => {
     let frames = 0,
       id = 0,
       time = 1000;
@@ -38,7 +38,7 @@ async function installPixelCapture(page: Page) {
       get: () => frames,
       set: (value: number) => {
         frames = value;
-        if (value > 0) {
+        if (value > 0 && value % stride === 0) {
           const canvas = document.querySelector("canvas")!;
           const gl = canvas.getContext("webgl2")!;
           const pixels = new Uint8Array(
@@ -57,7 +57,7 @@ async function installPixelCapture(page: Page) {
         }
       },
     });
-  });
+  }, captureEvery);
 }
 async function advanceToFrame(page: Page, target: number) {
   for (let attempt = 0; attempt < 1200; attempt++) {
@@ -77,6 +77,7 @@ async function captureSequence(
   query: string,
   frames: number,
   sweep = false,
+  descend = false,
 ) {
   await page.goto(url + query);
   if (sweep) {
@@ -94,6 +95,12 @@ async function captureSequence(
     await page.mouse.down();
     await page.mouse.move(x - 20, y - 90, { steps: 1 });
     await page.mouse.up();
+  }
+  if (descend) {
+    await advanceToFrame(page, 2);
+    await page.keyboard.down("q");
+    await advanceToFrame(page, 35);
+    await page.keyboard.up("q");
   }
   await advanceToFrame(page, frames);
   await expect(page.locator("#err")).toBeEmpty();
@@ -886,6 +893,51 @@ test("hybrid remains stable through a repeatable horizon sweep and return", asyn
     p95 = errors[Math.floor(errors.length * 0.95)];
   console.log({ frames: full.length, mae, p95, moved });
   expect(moved).toBeGreaterThan(100);
+  expect(mae).toBeLessThan(4);
+  expect(p95).toBeLessThan(64);
+});
+
+test("hybrid transitions cleanly as the camera descends through the waterline", async ({
+  page,
+}) => {
+  test.setTimeout(180000);
+  await page.setViewportSize({ width: 360, height: 270 });
+  await installPixelCapture(page, 4);
+  const query =
+    "?full&t=5&frames=40&main&quality=low&bed=sand&pitch=-.7&boulders=95";
+  const full = await captureSequence(page, query, 40, false, true),
+    hybrid = await captureSequence(page, query + "&hybrid", 40, false, true);
+  expect(full).toHaveLength(10);
+  expect(hybrid).toHaveLength(10);
+  let total = 0,
+    count = 0,
+    crossing = 0;
+  const errors: number[] = [];
+  for (let frame = 0; frame < 10; frame++)
+    for (let i = 0; i < full[frame].length; i += 4) {
+      let pixel = 0;
+      for (let channel = 0; channel < 3; channel++) {
+        const delta = Math.abs(
+          full[frame][i + channel] - hybrid[frame][i + channel],
+        );
+        total += delta;
+        count++;
+        pixel = Math.max(pixel, delta);
+      }
+      errors.push(pixel);
+    }
+  for (let i = 0; i < full[0].length; i += 4)
+    if (
+      full[0][i] !== full[4][i] ||
+      full[0][i + 1] !== full[4][i + 1] ||
+      full[0][i + 2] !== full[4][i + 2]
+    )
+      crossing++;
+  errors.sort((a, b) => a - b);
+  const mae = total / count,
+    p95 = errors[Math.floor(errors.length * 0.95)];
+  console.log({ frames: full.length, mae, p95, crossing });
+  expect(crossing).toBeGreaterThan(100);
   expect(mae).toBeLessThan(4);
   expect(p95).toBeLessThan(64);
 });
