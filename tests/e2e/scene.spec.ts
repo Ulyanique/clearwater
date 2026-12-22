@@ -87,7 +87,12 @@ async function captureSequence(
       y = box.y + box.height / 2;
     await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(x + 40, y + 24, { steps: 1 });
+    await page.mouse.move(x + 40, y + 110, { steps: 1 });
+    await page.mouse.up();
+    await advanceToFrame(page, 5);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 20, y - 90, { steps: 1 });
     await page.mouse.up();
   }
   await advanceToFrame(page, frames);
@@ -848,7 +853,7 @@ test("hybrid stays close to Full across deterministic frames at a fixed wave pha
   expect(p95).toBeLessThan(64);
 });
 
-test("hybrid remains stable through a repeatable camera drag", async ({
+test("hybrid remains stable through a repeatable horizon sweep and return", async ({
   page,
 }) => {
   await installPixelCapture(page);
