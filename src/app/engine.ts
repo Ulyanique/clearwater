@@ -1,4 +1,5 @@
 import { geometryPass } from "../geometry/pass";
+import { shoalVisible } from "../geometry/frustum";
 import { stoneGrowth } from "../simulation/shoal";
 import { FrameHistory } from "../performance/pacing";
 import { Startup, frameGate, initialScale } from "../performance/startup";
@@ -202,15 +203,22 @@ export function createEngine(
         length: ocean.L,
       });
       let mesh;
-      if (hybrid && !failed && boulders > 0) {
+      const meshWidth = Math.max(1, Math.ceil(hdr.w * 0.5));
+      const meshHeight = Math.max(1, Math.ceil(hdr.h * 0.5));
+      if (
+        hybrid &&
+        !failed &&
+        boulders > 0 &&
+        shoalVisible(basis, meshWidth / meshHeight, fov, state.boulders)
+      ) {
         profiler?.pass("Geometry");
         try {
           geometry ??= own(geometryPass(device, "auto"));
           // The screen-space candidate is a hint, not a final depth source;
           // half resolution reduces opt-in cost and rejected edges fall back.
           const target = geometry.render(
-            Math.max(1, Math.ceil(hdr.w * 0.5)),
-            Math.max(1, Math.ceil(hdr.h * 0.5)),
+            meshWidth,
+            meshHeight,
             basis,
             fov,
             state.boulders,

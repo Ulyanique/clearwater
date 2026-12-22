@@ -1177,29 +1177,6 @@ var Clearwater = (() => {
     return { indices, ranges };
   }
 
-  // src/geometry/frustum.ts
-  function frustum(basis, aspect, fov) {
-    const { f, r, u, pos } = basis;
-    const y = Math.tan(fov / 2), x = y * aspect;
-    const planes = [
-      [...f, -0.02],
-      [-f[0], -f[1], -f[2], 100]
-    ];
-    for (const sign of [-1, 1]) {
-      planes.push(f.map((v, i) => v * x + sign * r[i]).concat(0));
-      planes.push(f.map((v, i) => v * y + sign * u[i]).concat(0));
-    }
-    return ({ center, radius }) => {
-      const dx = center[0] - pos[0], dy = center[1] - pos[1], dz = center[2] - pos[2];
-      for (const [a, b, c, d] of planes) {
-        const dist = a * dx + b * dy + c * dz + d;
-        if (dist < 0 && dist < -Math.hypot(a * radius[0], b * radius[1], c * radius[2]) - 1e-3)
-          return false;
-      }
-      return true;
-    };
-  }
-
   // src/simulation/shoal.ts
   var shoal = [
     { center: [-1.12, -0.84, -2.8], radius: [0.91, 1.16, 0.77] },
@@ -1272,6 +1249,33 @@ var Clearwater = (() => {
       return { positions, normals };
     });
     return { indices, meshes };
+  }
+
+  // src/geometry/frustum.ts
+  function frustum(basis, aspect, fov) {
+    const { f, r, u, pos } = basis;
+    const y = Math.tan(fov / 2), x = y * aspect;
+    const planes = [
+      [...f, -0.02],
+      [-f[0], -f[1], -f[2], 100]
+    ];
+    for (const sign of [-1, 1]) {
+      planes.push(f.map((v, i) => v * x + sign * r[i]).concat(0));
+      planes.push(f.map((v, i) => v * y + sign * u[i]).concat(0));
+    }
+    return ({ center, radius }) => {
+      const dx = center[0] - pos[0], dy = center[1] - pos[1], dz = center[2] - pos[2];
+      for (const [a, b, c, d] of planes) {
+        const dist = a * dx + b * dy + c * dz + d;
+        if (dist < 0 && dist < -Math.hypot(a * radius[0], b * radius[1], c * radius[2]) - 1e-3)
+          return false;
+      }
+      return true;
+    };
+  }
+  function shoalVisible(basis, aspect, fov, amount) {
+    const visible = frustum(basis, aspect, fov);
+    return shoal.some((_, index) => visible(stoneTransform(index, amount)));
   }
 
   // src/webgl/program.ts
@@ -3527,13 +3531,15 @@ const int HALF_GRID = GRID_SIZE / 2;
           length: ocean.L
         });
         let mesh;
-        if (hybrid && !failed && boulders > 0) {
+        const meshWidth = Math.max(1, Math.ceil(hdr.w * 0.5));
+        const meshHeight = Math.max(1, Math.ceil(hdr.h * 0.5));
+        if (hybrid && !failed && boulders > 0 && shoalVisible(basis, meshWidth / meshHeight, fov, state.boulders)) {
           profiler?.pass("Geometry");
           try {
             geometry ?? (geometry = own(geometryPass(device, "auto")));
             const target = geometry.render(
-              Math.max(1, Math.ceil(hdr.w * 0.5)),
-              Math.max(1, Math.ceil(hdr.h * 0.5)),
+              meshWidth,
+              meshHeight,
               basis,
               fov,
               state.boulders
@@ -6966,29 +6972,6 @@ ${details}` : "");
     return { indices, ranges };
   }
 
-  // src/geometry/frustum.ts
-  function frustum(basis, aspect, fov) {
-    const { f, r, u, pos } = basis;
-    const y = Math.tan(fov / 2), x = y * aspect;
-    const planes = [
-      [...f, -0.02],
-      [-f[0], -f[1], -f[2], 100]
-    ];
-    for (const sign of [-1, 1]) {
-      planes.push(f.map((v, i) => v * x + sign * r[i]).concat(0));
-      planes.push(f.map((v, i) => v * y + sign * u[i]).concat(0));
-    }
-    return ({ center, radius }) => {
-      const dx = center[0] - pos[0], dy = center[1] - pos[1], dz = center[2] - pos[2];
-      for (const [a, b, c, d] of planes) {
-        const dist = a * dx + b * dy + c * dz + d;
-        if (dist < 0 && dist < -Math.hypot(a * radius[0], b * radius[1], c * radius[2]) - 1e-3)
-          return false;
-      }
-      return true;
-    };
-  }
-
   // src/geometry/rocks.ts
   function stonePlanes(index) {
     const sign = index % 2 === 0 ? 1 : -1;
@@ -7034,6 +7017,33 @@ ${details}` : "");
       return { positions, normals };
     });
     return { indices, meshes };
+  }
+
+  // src/geometry/frustum.ts
+  function frustum(basis, aspect, fov) {
+    const { f, r, u, pos } = basis;
+    const y = Math.tan(fov / 2), x = y * aspect;
+    const planes = [
+      [...f, -0.02],
+      [-f[0], -f[1], -f[2], 100]
+    ];
+    for (const sign of [-1, 1]) {
+      planes.push(f.map((v, i) => v * x + sign * r[i]).concat(0));
+      planes.push(f.map((v, i) => v * y + sign * u[i]).concat(0));
+    }
+    return ({ center, radius }) => {
+      const dx = center[0] - pos[0], dy = center[1] - pos[1], dz = center[2] - pos[2];
+      for (const [a, b, c, d] of planes) {
+        const dist = a * dx + b * dy + c * dz + d;
+        if (dist < 0 && dist < -Math.hypot(a * radius[0], b * radius[1], c * radius[2]) - 1e-3)
+          return false;
+      }
+      return true;
+    };
+  }
+  function shoalVisible(basis, aspect, fov, amount) {
+    const visible = frustum(basis, aspect, fov);
+    return shoal.some((_, index) => visible(stoneTransform(index, amount)));
   }
 
   // src/shaders/geometry/rocks.vert?raw
@@ -7767,13 +7777,15 @@ ${details}` : "");
           length: ocean.L
         });
         let mesh;
-        if (hybrid && !failed && boulders > 0) {
+        const meshWidth = Math.max(1, Math.ceil(hdr.w * 0.5));
+        const meshHeight = Math.max(1, Math.ceil(hdr.h * 0.5));
+        if (hybrid && !failed && boulders > 0 && shoalVisible(basis, meshWidth / meshHeight, fov, state.boulders)) {
           profiler?.pass("Geometry");
           try {
             geometry ?? (geometry = own(geometryPass(device, "auto")));
             const target = geometry.render(
-              Math.max(1, Math.ceil(hdr.w * 0.5)),
-              Math.max(1, Math.ceil(hdr.h * 0.5)),
+              meshWidth,
+              meshHeight,
               basis,
               fov,
               state.boulders

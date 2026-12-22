@@ -101,7 +101,7 @@ it("shares indices, rolls back resize failures and releases every attachment", (
   expect(() => geometryPass(open(), 2)).toThrow();
   expect(gl.deleteProgram).toHaveBeenCalledTimes(2);
 });
-import { frustum } from "../../src/geometry/frustum";
+import { frustum, shoalVisible } from "../../src/geometry/frustum";
 it("keeps tangent and straddling ellipsoids and rejects all six outside planes", () => {
   const visible = frustum(
     cameraBasis({ yaw: 0, pitch: 0, h: 0, vp: 0, vy: 0 }, 0, true),
@@ -119,6 +119,21 @@ it("keeps tangent and straddling ellipsoids and rejects all six outside planes",
     expect(hit(sign * 6.3, 0, -2)).toBe(false);
     expect(hit(0, sign * 3.5, -2)).toBe(false);
   }
+});
+it("preflights shoal visibility before creating WebGL resources", () => {
+  const front = cameraBasis(
+    { yaw: 0, pitch: -0.7, h: 1.55, vp: 0, vy: 0 },
+    0,
+    true,
+  );
+  const away = cameraBasis(
+    { yaw: Math.PI, pitch: -0.7, h: 1.55, vp: 0, vy: 0 },
+    0,
+    true,
+  );
+  expect(shoalVisible(front, 4 / 3, 1.1, 1)).toBe(true);
+  expect(shoalVisible(away, 4 / 3, 1.1, 1)).toBe(false);
+  expect(() => shoalVisible(front, 4 / 3, 1.1, NaN)).toThrow(RangeError);
 });
 it("skips all GPU draws when facing away but permits an uncropped reference", () => {
   const { open, gl } = mock();

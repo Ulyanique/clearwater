@@ -1,5 +1,6 @@
 import type { cameraBasis } from "../camera";
-import type { stoneTransform } from "./rocks";
+import { shoal } from "../simulation/shoal";
+import { stoneTransform } from "./rocks";
 // Inward plane normals in world space. The eye is the coordinate origin.
 // Match rocks.vert: forward is positive Z in camera space.
 export function frustum(
@@ -34,4 +35,14 @@ export function frustum(
     }
     return true;
   };
+}
+// Pure CPU preflight used before allocating the optional geometry pipeline.
+export function shoalVisible(
+  basis: ReturnType<typeof cameraBasis>,
+  aspect: number,
+  fov: number,
+  amount: number,
+) {
+  const visible = frustum(basis, aspect, fov);
+  return shoal.some((_, index) => visible(stoneTransform(index, amount)));
 }
