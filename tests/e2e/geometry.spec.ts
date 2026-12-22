@@ -23,6 +23,7 @@ test("perspective mesh distances match Full rays at multiple heights and FOVs", 
     [0.35, -0.25, 85],
     [1.55, -0.55, 38, 0.62],
     [-0.5, -0.1, 100],
+    [1.55, -0.7, 64, Math.PI],
   ].map(([h, pitch, angle, yaw = 0.12]) => ({
     basis: cameraBasis({ yaw, pitch, h, vy: 0, vp: 0 }, 1, false),
     fov: (angle * Math.PI) / 180,
@@ -145,8 +146,14 @@ void main(){vec2 ndc=gl_FragCoord.xy/vec2(120.,72.)-1.;vec3 d=normalize(f+r*ndc.
   for (const item of Object.values(results.resources.objects))
     expect(item.live).toBe(0);
   expect(results.views.some((v) => v.draws < 10)).toBe(true);
-  for (const view of results.views) {
+  expect(results.views[cases.length - 1].draws).toBe(0);
+  expect(results.views[cases.length * 2 - 1].draws).toBe(0);
+  for (const [index, view] of results.views.entries()) {
     expect(view.identical).toBe(true);
+    if (index === cases.length - 1 || index === cases.length * 2 - 1) {
+      expect(view.hits).toBe(0);
+      continue;
+    }
     expect(view.hits).toBeGreaterThan(1000);
     expect(view.bad).toBe(0);
     expect(view.mismatch / view.hits).toBeLessThan(0.01);

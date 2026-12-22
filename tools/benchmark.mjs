@@ -7,6 +7,8 @@ const scenes = {
   sand: "",
   rocks: "&boulders=95",
   hybrid: "&boulders=95&hybrid",
+  rocksAway: "&boulders=95&yaw=3.14159265",
+  hybridAway: "&boulders=95&hybrid&yaw=3.14159265",
   rocksEdit: "&boulders=95&editRocks",
   beach: "&shore=80&vegetation=0",
   plants: "&shore=80&vegetation=95",

@@ -942,6 +942,43 @@ test("hybrid transitions cleanly as the camera descends through the waterline", 
   expect(p95).toBeLessThan(64);
 });
 
+test("empty geometry frustum leaves the Full water image unchanged", async ({
+  page,
+}) => {
+  async function capture(mode: string) {
+    await page.goto(
+      url +
+        `?full&t=5&frames=1&main&quality=low&bed=sand&yaw=3.14159265&boulders=95${mode}`,
+    );
+    await page.waitForFunction(
+      'window.__frames===1 || !document.querySelector("#err").hidden',
+    );
+    await expect(page.locator("#err")).toBeEmpty();
+    return page.evaluate(() => {
+      const gl = document
+        .querySelector<HTMLCanvasElement>("canvas")!
+        .getContext("webgl2")!;
+      const pixels = new Uint8Array(
+        gl.drawingBufferWidth * gl.drawingBufferHeight * 4,
+      );
+      gl.readPixels(
+        0,
+        0,
+        gl.drawingBufferWidth,
+        gl.drawingBufferHeight,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        pixels,
+      );
+      if (gl.getError()) throw Error("GL error");
+      return Array.from(pixels);
+    });
+  }
+  const full = await capture(""),
+    hybrid = await capture("&hybrid");
+  expect(hybrid).toEqual(full);
+});
+
 test("live hybrid worker releases geometry on switching to Safe", async ({
   page,
 }) => {

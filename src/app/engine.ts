@@ -208,13 +208,16 @@ export function createEngine(
           geometry ??= own(geometryPass(device, "auto"));
           // The screen-space candidate is a hint, not a final depth source;
           // half resolution reduces opt-in cost and rejected edges fall back.
-          mesh = geometry.render(
+          const target = geometry.render(
             Math.max(1, Math.ceil(hdr.w * 0.5)),
             Math.max(1, Math.ceil(hdr.h * 0.5)),
             basis,
             fov,
             state.boulders,
           );
+          // Frustum culling found no rocks: keep the analytic path and avoid
+          // sampling an empty depth target for every water fragment.
+          if (geometry.draws > 0) mesh = target;
         } catch (error) {
           if (gl.isContextLost()) throw error;
           failed = true;

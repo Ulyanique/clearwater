@@ -3531,13 +3531,14 @@ const int HALF_GRID = GRID_SIZE / 2;
           profiler?.pass("Geometry");
           try {
             geometry ?? (geometry = own(geometryPass(device, "auto")));
-            mesh = geometry.render(
+            const target = geometry.render(
               Math.max(1, Math.ceil(hdr.w * 0.5)),
               Math.max(1, Math.ceil(hdr.h * 0.5)),
               basis,
               fov,
               state.boulders
             );
+            if (geometry.draws > 0) mesh = target;
           } catch (error2) {
             if (gl.isContextLost()) throw error2;
             failed = true;
@@ -7770,13 +7771,14 @@ ${details}` : "");
           profiler?.pass("Geometry");
           try {
             geometry ?? (geometry = own(geometryPass(device, "auto")));
-            mesh = geometry.render(
+            const target = geometry.render(
               Math.max(1, Math.ceil(hdr.w * 0.5)),
               Math.max(1, Math.ceil(hdr.h * 0.5)),
               basis,
               fov,
               state.boulders
             );
+            if (geometry.draws > 0) mesh = target;
           } catch (error2) {
             if (gl.isContextLost()) throw error2;
             failed = true;
