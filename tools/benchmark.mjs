@@ -164,6 +164,8 @@ try {
 }
 report.comparisons = [];
 for (const [base, variant, pass] of [
+  ["rocks", "hybrid", "Water"],
+  ["rocksAway", "hybridAway", "Water"],
   ["sand", "rocks", "Water"],
   ["sand", "beach", "Water"],
   ["beach", "plants", "Water"],
