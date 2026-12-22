@@ -1,5 +1,103 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 const url = new URL("../../index.html", import.meta.url).href;
+async function installPixelCapture(page: Page) {
+  await page.addInitScript(() => {
+    let frames = 0,
+      id = 0,
+      time = 1000;
+    const captures: number[][] = [];
+    const queue: Array<{ id: number; callback: FrameRequestCallback }> = [];
+    const canceled = new Set<number>();
+    Object.defineProperty(window, "__hybridCaptures", {
+      value: captures,
+      configurable: true,
+    });
+    window.requestAnimationFrame = (callback) => {
+      const next = ++id;
+      queue.push({ id: next, callback });
+      return next;
+    };
+    window.cancelAnimationFrame = (value) => {
+      canceled.add(value);
+    };
+    Object.defineProperty(window, "__stepFrame", {
+      value: () => {
+        while (queue.length) {
+          const item = queue.shift()!;
+          if (canceled.delete(item.id)) continue;
+          item.callback(time);
+          time += 100;
+          return true;
+        }
+        return false;
+      },
+      configurable: true,
+    });
+    Object.defineProperty(window, "__frames", {
+      configurable: true,
+      get: () => frames,
+      set: (value: number) => {
+        frames = value;
+        if (value > 0) {
+          const canvas = document.querySelector("canvas")!;
+          const gl = canvas.getContext("webgl2")!;
+          const pixels = new Uint8Array(
+            gl.drawingBufferWidth * gl.drawingBufferHeight * 4,
+          );
+          gl.readPixels(
+            0,
+            0,
+            gl.drawingBufferWidth,
+            gl.drawingBufferHeight,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            pixels,
+          );
+          captures.push(Array.from(pixels));
+        }
+      },
+    });
+  });
+}
+async function advanceToFrame(page: Page, target: number) {
+  for (let attempt = 0; attempt < 1200; attempt++) {
+    const current = await page.evaluate(() => window.__frames ?? 0);
+    if (current >= target) return;
+    await page.evaluate(() =>
+      (window as unknown as { __stepFrame: () => boolean }).__stepFrame(),
+    );
+    await page.waitForTimeout(5);
+  }
+  throw Error(
+    `Timed out at frame ${await page.evaluate(() => window.__frames ?? 0)}; ${await page.locator("#err").textContent()}`,
+  );
+}
+async function captureSequence(
+  page: Page,
+  query: string,
+  frames: number,
+  sweep = false,
+) {
+  await page.goto(url + query);
+  if (sweep) {
+    await advanceToFrame(page, 2);
+    const box = await page.locator("canvas").boundingBox();
+    if (!box) throw Error("Canvas has no bounds");
+    const x = box.x + box.width / 2,
+      y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 40, y + 24, { steps: 1 });
+    await page.mouse.up();
+  }
+  await advanceToFrame(page, frames);
+  await expect(page.locator("#err")).toBeEmpty();
+  return page.evaluate(
+    () =>
+      (window as unknown as Window & { __hybridCaptures: number[][] })
+        .__hybridCaptures,
+  );
+}
 test("scene keyboard controls and reset", async ({ page }) => {
   await page.goto(url + "?noglare");
   await page.locator("summary").click();
@@ -707,55 +805,12 @@ test("hybrid candidate validation matches Full across wave times and camera pitc
 test("hybrid stays close to Full across deterministic frames at a fixed wave phase", async ({
   page,
 }) => {
-  await page.addInitScript(() => {
-    let frames = 0,
-      step = 0;
-    const captures: number[][] = [];
-    Object.defineProperty(window, "__hybridCaptures", {
-      value: captures,
-      configurable: true,
-    });
-    const request = window.requestAnimationFrame.bind(window);
-    window.requestAnimationFrame = (callback) =>
-      request(() => callback(1000 + step++ * 100));
-    Object.defineProperty(window, "__frames", {
-      configurable: true,
-      get: () => frames,
-      set: (value: number) => {
-        frames = value;
-        if (value > 0) {
-          const canvas = document.querySelector("canvas")!;
-          const gl = canvas.getContext("webgl2")!;
-          const pixels = new Uint8Array(
-            gl.drawingBufferWidth * gl.drawingBufferHeight * 4,
-          );
-          gl.readPixels(
-            0,
-            0,
-            gl.drawingBufferWidth,
-            gl.drawingBufferHeight,
-            gl.RGBA,
-            gl.UNSIGNED_BYTE,
-            pixels,
-          );
-          captures.push(Array.from(pixels));
-        }
-      },
-    });
-  });
+  await installPixelCapture(page);
   async function sequence(mode: string) {
-    await page.goto(
-      url +
-        `?full&t=5&frames=6&main&quality=low&bed=sand&pitch=-.7&boulders=95${mode}`,
-    );
-    await page.waitForFunction(
-      'window.__frames===6 || !document.querySelector("#err").hidden',
-    );
-    await expect(page.locator("#err")).toBeEmpty();
-    return page.evaluate(
-      () =>
-        (window as unknown as Window & { __hybridCaptures: number[][] })
-          .__hybridCaptures,
+    return captureSequence(
+      page,
+      `?full&t=5&frames=6&main&quality=low&bed=sand&pitch=-.7&boulders=95${mode}`,
+      6,
     );
   }
   const full = await sequence(""),
@@ -789,6 +844,43 @@ test("hybrid stays close to Full across deterministic frames at a fixed wave pha
   for (let i = 0; i < full[0].length; i++)
     if (full[0][i] !== full[5][i]) motion++;
   console.log({ frames: full.length, mae, p95, changed, motion });
+  expect(mae).toBeLessThan(4);
+  expect(p95).toBeLessThan(64);
+});
+
+test("hybrid remains stable through a repeatable camera drag", async ({
+  page,
+}) => {
+  await installPixelCapture(page);
+  const query =
+    "?full&t=5&frames=8&main&quality=low&bed=sand&pitch=-.7&boulders=95";
+  const full = await captureSequence(page, query, 8, true),
+    hybrid = await captureSequence(page, query + "&hybrid", 8, true);
+  expect(full).toHaveLength(8);
+  expect(hybrid).toHaveLength(8);
+  let total = 0,
+    count = 0,
+    moved = 0;
+  const errors: number[] = [];
+  for (let frame = 0; frame < 8; frame++)
+    for (let i = 0; i < full[frame].length; i += 4) {
+      let pixel = 0;
+      for (let channel = 0; channel < 3; channel++) {
+        const delta = Math.abs(
+          full[frame][i + channel] - hybrid[frame][i + channel],
+        );
+        total += delta;
+        count++;
+        pixel = Math.max(pixel, delta);
+      }
+      errors.push(pixel);
+      if (frame === 3 && full[0][i] !== full[frame][i]) moved++;
+    }
+  errors.sort((a, b) => a - b);
+  const mae = total / count,
+    p95 = errors[Math.floor(errors.length * 0.95)];
+  console.log({ frames: full.length, mae, p95, moved });
+  expect(moved).toBeGreaterThan(100);
   expect(mae).toBeLessThan(4);
   expect(p95).toBeLessThan(64);
 });
