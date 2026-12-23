@@ -1,14 +1,4 @@
 uniform float uEntry;
-// Keep the virtual lens clear of the bottom and emergent stone surfaces.
-vec3 lensPosition(){
-  vec3 eye=uCam;
-  if(eye.y<.4||uShore>0.){
-    float path=1.+floorDepth(eye.xz);vec3 normal;
-    if(uBoulders>0.)traceStones(vec3(eye.x,1.,eye.z),vec3(0.,-1.,0.),path,normal);
-    eye.y=max(eye.y,1.-path+.065);
-  }
-  return eye;
-}
 vec3 interfaceSample(vec2 p){
   const mat2 m=mat2(.8,-.6,.6,.8);
   vec3 a=textureLod(uSurf,p/uL,0.).xyz;

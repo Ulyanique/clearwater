@@ -5,6 +5,7 @@ import noise from "./common/noise.glsl?raw";
 import bathymetry from "./common/bathymetry.glsl?raw";
 import { shoalSource as shoal } from "./shoal";
 import dive from "./water/dive.glsl?raw";
+import lens from "./water/lens.glsl?raw";
 import grass from "./water/grass.glsl?raw";
 import boulders from "./water/boulders.glsl?raw";
 import underwater from "./water/underwater.glsl?raw";
@@ -46,8 +47,8 @@ import rippleNormals from "./ripples/rippleNormals.frag?raw";
 import causticsVertex from "./caustics/caustics.vert?raw";
 import causticsFragment from "./caustics/caustics.frag?raw";
 import { N } from "../simulation/spectrum";
-function pass(fragment: string, name: string) {
-  return [fullscreen, header + fragment, name] as const;
+function pass(fragment: string, name: string, vertex = fullscreen) {
+  return [vertex, header + fragment, name] as const;
 }
 const grid = `const int GRID_SIZE = ${N};\nconst int HALF_GRID = GRID_SIZE / 2;\n`;
 const waterSource =
@@ -70,6 +71,7 @@ const waterSource =
   granite +
   boulders +
   dive +
+  lens +
   interfaceHit +
   surfaceOptics +
   hybrid +
@@ -78,9 +80,23 @@ const waterSource =
   waterColumn +
   aboveView +
   water;
+const lensVertex = (openWater: boolean) => `#version 300 es
+${openWater ? "#define OPEN_WATER\n" : ""}precision highp float;
+precision highp int;
+layout(location=0) in vec2 p;
+out vec2 vUv;
+flat out vec3 vLensPosition;
+uniform vec3 uCam;
+${noise}${coast}${bathymetry}${shoal}${lens}
+void main(){
+  vUv = p*.5+.5;
+  vLensPosition = lensPosition();
+  gl_Position = vec4(p,0.,1.);
+}
+`;
 export const shaders = {
-  water: pass("#define OPEN_WATER\n" + waterSource, "water"),
-  coast: pass(waterSource, "coast"),
+  water: pass("#define OPEN_WATER\n" + waterSource, "water", lensVertex(true)),
+  coast: pass(waterSource, "coast", lensVertex(false)),
   bright: pass(bright, "bright"),
   streak: pass(streak, "streak"),
   blur: pass(blur, "blur"),
@@ -105,6 +121,7 @@ export const shaders = {
 export const bareCoast = pass(
   "#define BARE_COAST\n" + waterSource,
   "bare coast",
+  lensVertex(false),
 );
 import compact from "./water/compact.frag?raw";
 export const compactWater = pass(surface + compact, "compact");

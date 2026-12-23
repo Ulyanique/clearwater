@@ -1,3 +1,4 @@
+flat in vec3 vLensPosition;
 void main(){
   vec3 SUN = DAYLIGHT * mix(vec3(1.12, 0.62, 0.36), vec3(1.), smoothstep(0.14,0.47,uSun.y));
   SUN = mix(SUN,vec3(0.035,0.065,0.135),uMoon)*uPower;
@@ -5,7 +6,7 @@ void main(){
   SUN *= 1.0-0.80*uRain;
   vec2 ndc = vUv*2.0-1.0;
   vec3 rd = normalize(uF + ndc.x*uAspect*uTanF*uR + ndc.y*uTanF*uU);
-  vec3 eye=lensPosition();
+  vec3 eye=vLensPosition;
   // A finite near plane lets a single wave cut across the lens.
   if(abs(eye.y)<.18)eye+=rd*.065*(1.-smoothstep(.08,.18,abs(eye.y)));
   float waterline=eye.y<.4?interfaceSample(eye.xz).x:0.;
