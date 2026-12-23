@@ -3,3 +3,8 @@
 __pycache__/
 pebbles.png
 pebbles.jpg
+
+node_modules/
+coverage/
+test-results/
+playwright-report/

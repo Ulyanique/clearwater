@@ -1,0 +1,21 @@
+import { watch } from "node:fs";
+import { createServer } from "node:http";
+import { build } from "./build.mjs";
+import { preview } from "./rebuild.mjs";
+const page = preview(build);
+let timer;
+watch("src", { recursive: true }, () => {
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    if (page.refresh()) console.log("Rebuilt index.html");
+  }, 100);
+});
+createServer((req, res) => {
+  if (!["/", "/index.html"].includes(req.url.split("?")[0]))
+    return res.writeHead(404).end();
+  res.writeHead(200, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+  });
+  res.end(page.html);
+}).listen(Number(process.env.PORT || 8000), "0.0.0.0");
